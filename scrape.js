@@ -33,21 +33,46 @@ async function main() {
 
   // ---------- 1. 로그인 ----------
   console.log("[1/4] 로그인 페이지 접속");
-  await page.goto("https://login3.ezadmin.co.kr/login.htm", { waitUntil: "domcontentloaded", timeout: 60000 });
-
-  await page.fill('input[placeholder="도메인"]', EZ_DOMAIN);
-  await page.fill('input[placeholder="아이디"]', EZ_ID);
-  await page.fill('input[placeholder="비밀번호"]', EZ_PW);
-  await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60000 }),
-    page.click('button:has-text("로그인"), input[type=submit], a:has-text("로그인")'),
-  ]);
-
-  const url = page.url();
-  if (url.includes("login3.ezadmin")) {
-    // 비밀번호 오류·추가 인증 등
-    const body = (await page.textContent("body").catch(() => "")) || "";
-    throw new Error("로그인 실패 — 여전히 로그인 페이지입니다. 페이지 메시지: " + body.slice(0, 300));
+  // 2026-12 이지어드민 로그인 화면이 login2 로 바뀜. 예전 login3 은 메인으로 넘어가 입력칸이 숨겨져 있음
+  const LOGIN_PAGES = ["https://login2.ezadmin.co.kr/login.htm", "https://login3.ezadmin.co.kr/login.htm"];
+  const isLoginUrl = (u) => /login\d?\.ezadmin|www\.ezadmin\.co\.kr|\/\/ezadmin\.co\.kr/.test(u);
+  let url = "";
+  let lastErr = "";
+  for (const lp of LOGIN_PAGES) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        await page.goto(lp, { waitUntil: "domcontentloaded", timeout: 60000 });
+        const dom = page.locator("#login-domain:visible, input[placeholder=\"도메인\"]:visible").first();
+        if (!(await dom.isVisible({ timeout: 8000 }).catch(() => false))) {
+          // 메인 화면이면 로그인 팝업을 연다
+          await page.evaluate(() => typeof goLogin === "function" && goLogin()).catch(() => {});
+          await page.waitForTimeout(3000);
+        }
+        await page.locator("#login-domain:visible, input[placeholder=\"도메인\"]:visible").first().fill(EZ_DOMAIN, { timeout: 20000 });
+        await page.locator("#login-id:visible, input[placeholder=\"아이디\"]:visible").first().fill(EZ_ID);
+        await page.locator("#login-pwd:visible, input[placeholder=\"비밀번호\"]:visible").first().fill(EZ_PW);
+        await page.waitForTimeout(800);
+        await Promise.all([
+          page.waitForURL((u) => !isLoginUrl(u.toString()), { timeout: 60000 }).catch(() => {}),
+          page.locator(".btn-login:visible, .login-btn:visible, button:visible:has-text(\"로그인\")").first().click(),
+        ]);
+        await page.waitForTimeout(2000);
+        url = page.url();
+        if (!isLoginUrl(url)) break;
+        const popup = await page.locator(".ezp-modal:visible, [class*=ezp]:visible").allInnerTexts().catch(() => []);
+        lastErr = `${lp} 시도${attempt}: 여전히 로그인 화면 (${url}) ${popup.join(" ").replace(/\s+/g, " ").slice(0, 200)}`;
+      } catch (e) {
+        lastErr = `${lp} 시도${attempt}: ${e.message.split(String.fromCharCode(10))[0]}`;
+      }
+      console.log("로그인 재시도 —", lastErr);
+    }
+    if (url && !isLoginUrl(url)) break;
+  }
+  if (!url || isLoginUrl(url)) {
+    fs.mkdirSync("debug", { recursive: true });
+    await page.screenshot({ path: "debug/login.png", fullPage: true }).catch(() => {});
+    fs.writeFileSync("debug/login.html", await page.content().catch(() => ""));
+    throw new Error("로그인 실패 — " + lastErr);
   }
   const origin = new URL(url).origin; // 예: https://ga68.ezadmin.co.kr
   console.log("로그인 성공:", origin);
@@ -207,6 +232,19 @@ async function main() {
     backlog: r.backlog,
     daily: (salesMap[r.code] || zero).slice(-DAYS),
   }));
+
+  // GH마사지기 본품(세트 상품)의 실제 재고 = 이지어드민 '성장판자극기'(본체 낱개). 포장은 2개 1세트로 나감
+  const GH_SET = { setCode: "03000", setName: "GH마사지기", unitCode: "03132", unitName: "성장판자극기", perSet: 2 };
+  const unitIdx = stockRows.rows.findIndex((r) => r.code === GH_SET.unitCode || r.name === GH_SET.unitName);
+  const setP = products.find((p) => p.code === GH_SET.setCode || p.name.replace(/\s/g, "").includes(GH_SET.setName));
+  if (unitIdx >= 0 && setP) {
+    const unitStock = stockRows.rows[unitIdx].stock;
+    setP.name = "키르메스 GH마사지기 본품";
+    setP.stock = Math.floor(unitStock / GH_SET.perSet);
+    setP.opt = `낱개 ${unitStock}개 · ${GH_SET.perSet}개 1세트`;
+    products.splice(products.findIndex((p) => p.code === stockRows.rows[unitIdx].code), 1);
+    console.log(`GH마사지기 본품: 성장판자극기 낱개 ${unitStock}개 → ${setP.stock}세트`);
+  }
 
   const updatedAt = kstNow().toISOString().slice(0, 16).replace("T", " ");
   let html = fs.readFileSync("template.html", "utf-8");
