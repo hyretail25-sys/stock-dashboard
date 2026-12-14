@@ -209,6 +209,42 @@
   .view.active { display: flex; }
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
+  /* ============ 전성분 ============ */
+  .ing-layout { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 22px; align-items: start; }
+  .ing-list { padding: 10px; display: flex; flex-direction: column; gap: 4px; max-height: calc(100vh - 230px); overflow: auto; position: sticky; top: 16px; }
+  .ing-item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 14px; border: 1px solid transparent; background: none; text-align: left; cursor: pointer; color: inherit; font: inherit; width: 100%; }
+  .ing-item:hover { background: var(--glass-inner); }
+  .ing-item.active { background: var(--accent-soft); border-color: var(--stroke); }
+  .ing-item .thumb { width: 34px; height: 34px; flex: 0 0 34px; }
+  .ing-item .t { flex: 1; min-width: 0; }
+  .ing-item .t b { display: block; font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ing-item .t span { font-size: 11.5px; color: var(--text-muted); }
+  .ing-tag { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 8px; white-space: nowrap; }
+  .ing-tag.ok { background: var(--status-good-soft, rgba(34,160,90,.12)); color: var(--status-good-text); }
+  .ing-tag.no { background: var(--status-warning-soft, rgba(230,150,20,.14)); color: var(--status-warning-text, #a86a00); }
+  .ing-tag.na { background: var(--glass-inner); color: var(--text-muted); }
+  .thumb.lg { width: 52px; height: 52px; flex: 0 0 52px; border-radius: 16px; font-size: 20px; }
+  .ing-detail h2 { font-size: 20px; font-weight: 800; letter-spacing: -0.03em; }
+  .ing-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .ing-sec { margin-top: 20px; }
+  .ing-sec h3 { font-size: 13px; font-weight: 800; color: var(--text-secondary); margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .ing-label { background: var(--glass-inner); border: 1px solid var(--stroke); border-radius: 14px; padding: 14px 16px; font-size: 14px; line-height: 1.75; word-break: keep-all; }
+  .ing-table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; min-width: 0; }
+  .ing-table th:last-child, .ing-table td.num { width: 128px; }
+  .ing-detail { min-width: 0; overflow-wrap: anywhere; }
+  .ing-table th { text-align: left; font-size: 11.5px; color: var(--text-muted); font-weight: 700; padding: 6px 8px; border-bottom: 1px solid var(--stroke); }
+  .ing-table td { padding: 8px; border-bottom: 1px solid var(--grid); vertical-align: top; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; min-width: 0; }
+  .ing-table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: normal; }
+  .ing-table tr.sub td:first-child { padding-left: 22px; color: var(--text-secondary); }
+  .ing-src { display: flex; flex-direction: column; gap: 8px; }
+  .ing-src a, .ing-src div { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--text-primary); text-decoration: none; padding: 10px 12px; border-radius: 12px; background: var(--glass-inner); border: 1px solid var(--stroke); }
+  .ing-src a:hover { border-color: var(--accent); }
+  .ing-src small { display: block; color: var(--text-muted); font-size: 11.5px; margin-top: 2px; }
+  .ing-src svg { width: 15px; height: 15px; flex: 0 0 15px; margin-top: 2px; color: var(--accent-text); }
+  .ing-note { font-size: 12.5px; color: var(--text-muted); margin-top: 10px; line-height: 1.6; }
+  @media (max-width: 900px) { .ing-layout { grid-template-columns: 1fr; } .ing-list { position: static; max-height: 320px; } }
+  body.capture #view-ingredients { display: none !important; }
+
   .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .page-head h1 { font-size: 24px; font-weight: 800; letter-spacing: -0.03em; }
   .page-head p { color: var(--text-muted); font-size: 13.5px; margin-top: 2px; }
@@ -630,6 +666,7 @@
     <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
     <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol>
     <symbol id="i-sync" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></symbol>
+    <symbol id="i-leaf" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 4 13c0-6 7-10 16-10 0 9-4 16-10 16"/><path d="M4 21c3-5 6-8 11-11"/></symbol>
     <symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></symbol>
   </defs>
 </svg>
@@ -646,6 +683,7 @@
       <a href="#inventory" data-v="inventory"><svg><use href="#i-box"/></svg>재고 현황</a>
       <a href="#orders" data-v="orders"><svg><use href="#i-cart"/></svg>발주 관리<span class="badge" data-badge hidden></span></a>
       <a href="#suppliers" data-v="suppliers"><svg><use href="#i-truck"/></svg>발주처</a>
+      <a href="#ingredients" data-v="ingredients"><svg><use href="#i-leaf"/></svg>전성분</a>
       <a href="#settings" data-v="settings"><svg><use href="#i-gear"/></svg>설정</a>
     </nav>
     <div class="side-card">
@@ -875,6 +913,26 @@
     </section>
 
     <!-- ============ 5. 설정 ============ -->
+    <!-- ============ 5. 전성분 ============ -->
+    <section class="view" id="view-ingredients">
+      <div class="page-head">
+        <div><h1>전성분</h1><p>제품별 원재료·전성분과 출처(제조 보고서·제조사 배합표·상세페이지 고시)를 모았어요.</p></div>
+        <div class="filters">
+          <div class="seg" id="ingScope">
+            <button data-s="all" class="active">판매 제품</button>
+            <button data-s="done">등록됨</button>
+            <button data-s="todo">미확인</button>
+            <button data-s="parts">부자재 포함</button>
+          </div>
+        </div>
+      </div>
+      <div class="kpis" id="ingKpis" style="margin-top:0"></div>
+      <div class="ing-layout">
+        <div class="card glass ing-list" id="ingList"></div>
+        <div class="card glass ing-detail" id="ingDetail"></div>
+      </div>
+    </section>
+
     <section class="view" id="view-settings">
       <div class="page-head"><div><h1>설정</h1><p>화면 테마와 발주처 데이터 저장 방식을 정합니다.</p></div></div>
       <div class="set-grid">
@@ -939,6 +997,7 @@
   <a href="#inventory" data-v="inventory"><svg><use href="#i-box"/></svg>재고</a>
   <a href="#orders" data-v="orders"><svg><use href="#i-cart"/></svg>발주<span class="badge" data-badge hidden></span></a>
   <a href="#suppliers" data-v="suppliers"><svg><use href="#i-truck"/></svg>발주처</a>
+  <a href="#ingredients" data-v="ingredients"><svg><use href="#i-leaf"/></svg>성분</a>
   <a href="#settings" data-v="settings"><svg><use href="#i-gear"/></svg>설정</a>
 </nav>
 
@@ -1813,8 +1872,86 @@ $("#importJson").addEventListener("change", async (e) => {
   e.target.value = "";
 });
 
+/* ---------------- 전성분 ---------------- */
+let ING = null, ingScope = "all", ingSel = null;
+const ING_KIND = { report: "품목제조보고서", formula: "제조사 배합표", notice: "상세페이지 고시", label: "제품 표기", doc: "사내 문서" };
+async function loadIngredients() {
+  if (ING) return ING;
+  try {
+    const r = await fetch("ingredients.json?t=" + Date.now(), { cache: "no-store" });
+    ING = r.ok ? await r.json() : { items: {} };
+  } catch { ING = { items: {} }; }
+  return ING;
+}
+function ingRows() {
+  const items = (ING && ING.items) || {};
+  const byCode = Object.fromEntries(PRODUCTS.map((p) => [p.code, p]));
+  const rows = PRODUCTS.map((p) => ({ code: p.code, name: p.name, stock: p.stock, it: items[p.code] || null }));
+  // 재고표에 없는(합쳐졌거나 판매 종료) 제품도 전성분이 있으면 보여줌
+  Object.entries(items).forEach(([code, it]) => { if (!byCode[code]) rows.push({ code, name: it.name, stock: null, it }); });
+  return rows.map((r) => {
+    const kind = !r.it ? "no" : r.it.status === "na" ? "na" : r.it.status === "draft" ? "draft" : r.it.status === "todo" ? "no" : (r.it.ingredients && r.it.ingredients.length) || r.it.label ? "ok" : "no";
+    return { ...r, kind, part: !!(r.it && r.it.part) };
+  });
+}
+function renderIngredients() {
+  if (!ING) { $("#ingList").innerHTML = '<div class="empty">불러오는 중…</div>'; loadIngredients().then(renderIngredients); return; }
+  const all = ingRows();
+  const sale = all.filter((r) => !r.part);
+  const ok = sale.filter((r) => r.kind === "ok").length, todo = sale.filter((r) => r.kind === "no").length, draft = sale.filter((r) => r.kind === "draft").length;
+  $("#ingKpis").innerHTML = [
+    kpiHTML({ label: "판매 제품", value: sale.length, unit: "종", icon: "i-box", sub: `부자재·포장재 ${all.length - sale.length}종 제외` }),
+    kpiHTML({ label: "전성분 등록", value: ok, unit: "종", icon: "i-check", ic: "good", sub: "출처 문서 확인 완료" }),
+    kpiHTML({ label: "미확인", value: todo + draft, unit: "종", icon: "i-alert", ic: todo + draft ? "crit" : "", sub: todo + draft ? `자료 없음 ${todo} · 기획안만 ${draft}` : "모두 등록됨" }),
+    kpiHTML({ label: "성분 없음", value: sale.filter((r) => r.kind === "na").length, unit: "종", icon: "i-leaf", sub: "기기·용품 등" }),
+  ].join("");
+  let rows = ingScope === "parts" ? all : sale;
+  if (ingScope === "done") rows = rows.filter((r) => r.kind === "ok");
+  if (ingScope === "todo") rows = rows.filter((r) => r.kind === "no" || r.kind === "draft");
+  if (globalQuery) rows = rows.filter((r) => (r.name + r.code + ((r.it && (r.it.label || "")) || "") + ((r.it && r.it.ingredients || []).map((i) => i.n).join(" "))).toLowerCase().includes(globalQuery));
+  const order = { ok: 0, draft: 1, no: 2, na: 3 };
+  rows.sort((a, b) => order[a.kind] - order[b.kind] || a.name.localeCompare(b.name, "ko"));
+  if (!rows.some((r) => r.code === ingSel)) ingSel = rows[0] ? rows[0].code : null;
+  const tag = (k) => k === "ok" ? '<span class="ing-tag ok">등록</span>' : k === "na" ? '<span class="ing-tag na">해당 없음</span>' : k === "draft" ? '<span class="ing-tag no">기획안</span>' : '<span class="ing-tag no">미확인</span>';
+  $("#ingList").innerHTML = rows.length ? rows.map((r) => `<button type="button" class="ing-item ${r.code === ingSel ? "active" : ""}" data-ing="${esc(r.code)}">${thumb(r.name)}<div class="t"><b>${esc(r.name)}</b><span>${esc(r.code)}${r.it && r.it.type ? " · " + esc(r.it.type) : ""}</span></div>${tag(r.kind)}</button>`).join("")
+    : '<div class="empty"><b>해당하는 제품이 없어요</b></div>';
+  renderIngDetail(rows.find((r) => r.code === ingSel));
+}
+function renderIngDetail(r) {
+  const el = $("#ingDetail");
+  if (!r) { el.innerHTML = '<div class="empty"><b>제품을 골라 주세요</b></div>'; return; }
+  const it = r.it || {};
+  const fmtAmt = (i) => [i.pct != null ? i.pct + "%" : "", i.amt || ""].filter(Boolean).join(" · ");
+  const rowsHtml = (list, sub) => list.map((i) => `<tr class="${sub ? "sub" : ""}"><td>${sub ? "└ " : ""}${esc(i.n)}${i.origin ? ` <span class="dim">(${esc(i.origin)})</span>` : ""}</td><td class="num">${esc(fmtAmt(i))}</td></tr>` + (i.sub ? rowsHtml(i.sub, true) : "")).join("");
+  const hasAmt = (list) => list.some((i) => i.pct != null || i.amt || (i.sub && hasAmt(i.sub)));
+  const ingr = it.ingredients || [];
+  const label = it.label || ingr.map((i) => i.n + (i.sub ? " [" + i.sub.map((s) => s.n).join(", ") + "]" : "")).join(", ");
+  el.innerHTML = `
+    <div style="display:flex;gap:14px;align-items:center">${thumb(r.name, "thumb lg")}<div style="min-width:0"><h2>${esc(r.name)}</h2>
+      <div class="ing-meta"><span class="chip-soft">${esc(r.code)}</span>${it.type ? `<span class="chip-soft">${esc(it.type)}</span>` : ""}${it.spec ? `<span class="chip-soft">${esc(it.spec)}</span>` : ""}${r.stock != null ? `<span class="chip-soft">재고 ${Number(r.stock).toLocaleString()}</span>` : '<span class="chip-soft">재고표에 없음</span>'}</div></div></div>
+    ${r.kind === "na" ? `<div class="ing-sec"><div class="ing-label">${esc(it.note || "성분 표시 대상이 아닌 제품입니다.")}</div></div>` : ""}
+    ${r.kind === "no" ? `<div class="ing-sec"><h3>전성분 미확인</h3><div class="ing-label">${esc(it.note || "드라이브·자사몰·상세페이지에서 아직 성분 자료를 찾지 못했어요.")}</div>${it.searched ? `<p class="ing-note">찾아본 곳: ${esc(it.searched)}</p>` : ""}</div>` : ""}
+    ${r.kind === "draft" ? `<div class="ing-sec"><div class="ing-label" style="border-color:var(--status-warning, #e69614)"><b>라벨 확인 필요</b> — 실제 라벨·품목제조보고서가 아닌 기획 문서의 성분표예요.</div></div>` : ""}
+    ${r.kind === "ok" || r.kind === "draft" ? `
+    <div class="ing-sec"><h3>${esc(it.labelTitle || (it.type === "화장품" ? "전성분" : "원재료명"))}<button class="btn sm" data-ingcopy="${esc(r.code)}"><svg><use href="#i-copy"/></svg>복사</button></h3><div class="ing-label" id="ingLabelText">${esc(label)}</div></div>
+    ${ingr.length && hasAmt(ingr) ? `<div class="ing-sec"><h3>배합비·함량${it.basis ? ` <span class="dim" style="font-weight:600">${esc(it.basis)}</span>` : ""}</h3><table class="ing-table"><thead><tr><th>원료</th><th style="text-align:right">배합비 · 함량</th></tr></thead><tbody>${rowsHtml(ingr)}</tbody></table></div>` : ""}` : ""}
+    ${(it.sources || []).length ? `<div class="ing-sec"><h3>출처</h3><div class="ing-src">${it.sources.map((s) => {
+      const inner = `<svg><use href="#i-link"/></svg><span>${esc(s.title)}<small>${esc(ING_KIND[s.kind] || s.kind || "")}${s.owner ? " · " + esc(s.owner) : ""}${s.date ? " · " + esc(s.date) : ""}</small></span>`;
+      return safeUrl(s.url) ? `<a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${inner}</a>` : `<div>${inner}</div>`;
+    }).join("")}</div></div>` : ""}
+    ${it.note && (r.kind === "ok" || r.kind === "draft") ? `<p class="ing-note">${esc(it.note)}</p>` : ""}`;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-ing]");
+  if (b) { ingSel = b.dataset.ing; renderIngredients(); if (innerWidth <= 900) $("#ingDetail").scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+  const s = e.target.closest("#ingScope button");
+  if (s) { ingScope = s.dataset.s; $$("#ingScope button").forEach((x) => x.classList.toggle("active", x === s)); renderIngredients(); return; }
+  const c = e.target.closest("[data-ingcopy]");
+  if (c) { const t = $("#ingLabelText"); if (t) navigator.clipboard.writeText(t.textContent).then(() => toast("전성분을 복사했어요")); }
+});
+
 /* ---------------- 공통: 라우팅·검색·테마·툴팁 ---------------- */
-const VIEWS = ["overview", "inventory", "orders", "suppliers", "settings"];
+const VIEWS = ["overview", "inventory", "orders", "suppliers", "ingredients", "settings"];
 let currentView = "overview";
 function route() {
   const v = (location.hash || "#overview").slice(1);
@@ -1829,6 +1966,7 @@ function renderView() {
   else if (currentView === "inventory") renderInventory();
   else if (currentView === "orders") renderOrders();
   else if (currentView === "suppliers") renderSuppliers();
+  else if (currentView === "ingredients") renderIngredients();
   else renderSettings();
 }
 function renderAll() {
