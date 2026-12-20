@@ -130,7 +130,7 @@ function ring(r) {
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 function chart() {
   if (!d.aligned)
-    return `<section class="panel">${empty("clock", "판매 합산 보류", "두 물류사의 수집일이 일치해야 합니다.")}</section>`;
+    return `<section class="panel">${empty("clock", "판매량 합산 대기", "두 물류사의 재고 기준일이 다릅니다.")}</section>`;
   const prev = d.daily.slice(0, 7),
     now = d.daily.slice(7);
   const max = Math.max(1, ...d.daily),
@@ -176,7 +176,7 @@ function home() {
       "CS 인박스",
       d.tickets?.length ?? "—",
       d.tickets ? "건" : "",
-      d.tickets ? "문의 · 클레임" : "판매처 연결 대기",
+      d.tickets ? "문의 · 클레임" : "문의 채널 연결 필요",
       "green",
     ],
   ];
@@ -192,18 +192,18 @@ function home() {
       ? [
           [
             "settings",
-            "공급사 연결",
-            "최근 판매 상품 " + unassigned + "종에 공급사 미지정",
-            "설정 필요",
+            "공급사 등록",
+            "최근 판매 상품 " + unassigned + "종에 공급사 미등록",
+            "등록 필요",
             "violet",
           ],
         ]
       : []),
     [
       "cs",
-      d.tickets ? "문의 검토" : "판매처 문의 연동",
+      d.tickets ? "문의 검토" : "문의 채널 연결",
       d.tickets ? d.tickets.length + "건" : channels.join(" · "),
-      d.tickets ? "수집됨" : "미연동",
+      d.tickets ? "조회 완료" : "연결 필요",
       d.tickets ? "green" : "",
     ],
   ];
@@ -230,16 +230,53 @@ const input = (label, key, value = "", type = "text", attrs = "") =>
 const number = (label, key, val, max = 1e9, min = 1, required = false) =>
   input(label, key, val, "number", `min="${min}" max="${max}" ${required ? "required" : ""}`);
 const saveButton = '<button class="primary">저장</button>';
+// Public-facing copy is separate from saved reply policies and never sent automatically.
+const customerNotices = {
+  footer: {
+    label: "자사몰 푸터",
+    text: "더 빠르고 정확한 답변을 위해 채팅과 게시판으로 상담합니다. 쇼핑몰의 채팅 버튼을 누르거나 문의 게시판에 글을 남겨 주세요.",
+  },
+  chat: {
+    label: "채널톡",
+    text: "안녕하세요! 무엇을 도와드릴까요? 배송 조회, 교환·반품·파손 사진, 섭취법 중 원하는 항목을 눌러 주세요. 다른 문의는 여기에 바로 남겨 주세요.",
+  },
+  qa: {
+    label: "판매처 Q&A",
+    text: "상품명과 궁금한 내용을 함께 남겨 주시면 확인 후 답변드리겠습니다. 공개 글에는 주문번호나 연락처를 적지 말아 주세요.",
+  },
+  ars: {
+    label: "ARS",
+    text: "안녕하세요. 한양리테일 고객센터입니다. 더 빠르고 정확한 답변을 위해 채팅과 게시판으로 상담하고 있습니다. 쇼핑몰의 채팅 버튼을 누르시거나 구매하신 곳의 문의 게시판에 글을 남겨 주세요. 감사합니다.",
+  },
+};
+let currentTemplate = "footer";
+const selectionTip = "문구를 선택한 뒤 Ctrl+C 또는 기기의 복사 메뉴를 이용하세요.";
+function noticeTemplates() {
+  const active = customerNotices[currentTemplate];
+  return `<section class="panel notice-library" aria-labelledby="template-heading">
+ <div class="heading"><h2 id="template-heading">고객용 CS 문구 · 공지 템플릿</h2>${chip("안내문 4종", "violet")}</div>
+ <div class="notice-types" role="group" aria-label="사용할 곳">${Object.entries(customerNotices)
+   .map(
+     ([id, item]) =>
+       `<button type="button" data-act="template:${id}" aria-controls="template-text" aria-pressed="${id === currentTemplate}">${esc(item.label)}</button>`,
+   )
+   .join("")}</div>
+ <textarea id="template-text" readonly rows="5" aria-label="${esc(active.label)} 안내문" aria-describedby="template-help">${esc(active.text)}</textarea>
+ <div class="notice-actions"><small id="template-help" role="status">${selectionTip}</small>${btn("문구 전체 선택", "selectText", "btn")}</div>
+ </section>`;
+}
+
 function settings() {
   const { settings: s, suppliers } = d.store;
   return (
+    noticeTemplates() +
     directory() +
     `<div class="columns"><section class="panel"><div class="heading"><h2>기본 발주 기준</h2></div><form id="settings">
-    ${number("적정재고 (주)", "weeks", s.weeks, 52, 1, true)}${number("리드타임 (일)", "lead", s.lead, 365, 1, true)}
+    ${number("적정재고 (주)", "weeks", s.weeks, 52, 1, true)}${number("입고 소요일 (일)", "lead", s.lead, 365, 1, true)}
     <p>상품별 기준이 우선입니다. 저장하면 발주 초안이 다시 계산됩니다.</p>${saveButton}</form></section>
   <section class="panel"><div class="heading"><h2>공급사 <em>${suppliers.length}</em></h2>${btn(icon("plus") + "공급사 등록", "supplier:", "primary")}</div>
-  ${suppliers.map((s) => btn(`<b>${esc(s.name)}</b><span>리드타임 ${s.lead || d.store.settings.lead}일 · MOQ ${s.moq || 1}개</span>${icon("chev")}`, "supplier:" + s.id, "task")).join("") || "<p>등록된 공급사가 없습니다. 등록 후 상품 상세에서 공급사와 단가를 연결하세요.</p>"}${go("stock", "상품별 연결")}</section></div>
-  <section class="panel"><div class="heading"><h2>CS 매뉴얼 · 답변 정책</h2></div><div class="filters">${kinds.map((k) => btn(k + (d.store.policies[k] ? " ✓" : ""), "policy:" + k, "btn")).join("")}</div></section>`
+  ${suppliers.map((s) => btn(`<b>${esc(s.name)}</b><span>입고 소요일 ${s.lead || d.store.settings.lead}일 · 최소 발주 ${s.moq || 1}개</span>${icon("chev")}`, "supplier:" + s.id, "task")).join("") || "<p>등록된 공급사가 없습니다. 등록 후 상품 상세에서 공급사와 단가를 연결하세요.</p>"}${go("stock", "상품별 연결")}</section></div>
+  <section class="panel"><div class="heading"><h2>문의별 기본 답변</h2></div><div class="filters">${kinds.map((k) => btn(k + (d.store.policies[k] ? " ✓" : ""), "policy:" + k, "btn")).join("")}</div></section>`
   );
 }
 function show(h, content) {
@@ -264,18 +301,18 @@ function product(code) {
     "상품 상세",
     `<div class="rank">${title(r, [code, r.opt].filter(Boolean).join(" · "))}${ring(r)}</div>
     ${r.parts?.map((x) => `<p>${siteName(x.site)} · ${esc(x.localCode)} · 정상 ${fmt(x.stock)}개 / 접수 ${fmt(x.backlog)}개 · ${esc(x.at)}</p>`).join("") || ""}<p>가용 ${fmt(r.available)}개 · 적정 ${fmt(r.target)}개 · 안전 ${fmt(r.safety)}개 · 권장 발주 ${fmt(r.qty)}개</p>
-    <p>소진 예상 ${r.out ?? "산출 불가"} · 수집 기준 ${esc(r.asOf || d.updatedAt)}</p>
+    <p>소진 예상 ${r.out ?? "예측 어려움"} · 재고 기준 ${esc(r.asOf || d.updatedAt)}</p>
     <details><summary>원료 · 전성분</summary><p>${esc([a?.type, a?.spec, a?.basis].filter(Boolean).join(" · "))}</p><p>${esc(a?.label)}</p><ul>${list(a?.ingredients)}</ul><p>${esc(a?.note || (!a?.label && !a?.ingredients ? "등록된 성분 정보가 없습니다." : ""))}</p>
       ${(a?.sources || []).map((s) => (/^https:\/\//.test(s.url) ? `<a class="source" target="_blank" rel="noreferrer" href="${esc(s.url)}">${esc(s.title)} ↗</a>` : "")).join("")}</details>
     <form id="product"><input type="hidden" name="code" value="${esc(code)}"><label>공급사<select name="supplierId"><option value="">미지정</option>${d.store.suppliers.map((s) => `<option value="${esc(s.id)}" ${r.supplierId === s.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
-    <div class="grid">${number("단가 (원)", "cost", r.cost)}${number("최소 발주 수량 (개)", "moq", c.moq, 1e8)}${number("적정재고 (주)", "weeks", c.weeks, 52)}${number("안전재고 (개)", "safety", c.safety, 1e9, 0)}</div><p>빈칸은 기본 기준을 적용합니다. 미등록 단가는 합계에서 제외하지 않고 계산을 보류합니다.</p>${saveButton}</form>`,
+    <div class="grid">${number("단가 (원)", "cost", r.cost)}${number("최소 발주 수량 (개)", "moq", c.moq, 1e8)}${number("적정재고 (주)", "weeks", c.weeks, 52)}${number("안전재고 (개)", "safety", c.safety, 1e9, 0)}</div><p>빈칸은 기본 기준을 적용합니다. 단가를 모두 입력하면 발주 합계가 표시됩니다.</p>${saveButton}</form>`,
   );
 }
 function supplierForm(id) {
   const s = supplier(id) || {};
   show(
     id ? "공급사 수정" : "공급사 등록",
-    `<form id="supplier"><input name="id" type="hidden" value="${esc(id)}">${input("공급사명", "name", s.name, "text", 'required maxlength="100"')}${input("전화번호", "phone", s.phone, "tel")}${input("이메일", "email", s.email, "email")}<div class="grid">${number("리드타임 (일)", "lead", s.lead || d.store.settings.lead, 365, 1, true)}${number("최소 발주 수량 (개)", "moq", s.moq || 1, 1e8, 1, true)}</div>${saveButton}</form>`,
+    `<form id="supplier"><input name="id" type="hidden" value="${esc(id)}">${input("공급사명", "name", s.name, "text", 'required maxlength="100"')}${input("전화번호", "phone", s.phone, "tel")}${input("이메일", "email", s.email, "email")}<div class="grid">${number("입고 소요일 (일)", "lead", s.lead || d.store.settings.lead, 365, 1, true)}${number("최소 발주 수량 (개)", "moq", s.moq || 1, 1e8, 1, true)}</div>${saveButton}</form>`,
   );
 }
 function error(e) {
@@ -302,7 +339,24 @@ document.addEventListener("click", async (e) => {
     }
     if (key === "reload") {
       await load();
-      if (d) notice("저장된 데이터를 다시 읽었습니다.");
+      if (d) notice("화면을 새로고쳤습니다.");
+    }
+    if (key === "template") {
+      currentTemplate = v;
+      const message = $("#template-text");
+      message.value = customerNotices[v].text;
+      message.setAttribute("aria-label", customerNotices[v].label + " 안내문");
+      for (const tab of document.querySelectorAll(".notice-types button"))
+        tab.setAttribute("aria-pressed", String(tab.dataset.act === action));
+      $("#template-help").textContent = selectionTip;
+    }
+    if (key === "selectText") {
+      const message = $("#template-text");
+      message.focus({ preventScroll: true });
+      message.select();
+      message.setSelectionRange(0, message.value.length);
+      $("#template-help").textContent =
+        "문구 전체를 선택했습니다. Ctrl+C 또는 기기의 복사 메뉴를 이용하세요.";
     }
     if (key === "vault") credentialForm(v);
     if (key === "flow") {
@@ -333,8 +387,8 @@ document.addEventListener("click", async (e) => {
     if (key === "file") await download(v);
     if (key === "policy")
       show(
-        esc(v) + " 답변 정책",
-        `<form id="policy"><input type="hidden" name="kind" value="${esc(v)}"><label>검토용 표준 문구<textarea name="body" maxlength="3000">${esc(d.store.policies[v])}</textarea></label>${saveButton}</form>`,
+        esc(v) + " 기본 답변",
+        `<form id="policy"><input type="hidden" name="kind" value="${esc(v)}"><label>기본 답변 문구<textarea name="body" maxlength="3000">${esc(d.store.policies[v])}</textarea></label>${saveButton}</form>`,
       );
     if (key === "close") {
       if (modal.classList.contains("drawer")) review = null;
@@ -404,7 +458,7 @@ document.addEventListener("submit", async (e) => {
     if (await api("config", { ...body, rev: d.store.rev, type: form.getAttribute("id") })) {
       modal.close();
       await load();
-      notice("비공개 설정을 저장했습니다.");
+      notice("설정을 저장했습니다.");
     }
   } catch (e) {
     error(e);
@@ -442,13 +496,13 @@ function sources() {
   const state = d.legacy
     ? "기존 재고 파일"
     : !d.aligned
-      ? "수집일 불일치"
+      ? "기준일 다름"
       : d.complete
-        ? "두 곳 수집됨"
-        : "일부 수집";
+        ? "두 곳 확인"
+        : "일부만 확인";
   return `<section class="panel sources"><div class="heading"><h2>물류사별 재고</h2>${chip(state, d.complete ? "green" : "amber")}</div>
-    <div class="grid">${d.sources.map((x) => `<div class="warehouse"><i class="violet">${icon("stock")}</i><div><b>${siteName(x.site)}</b><small>${x.updatedAt ? esc(x.updatedAt) + " · " + x.count + "종" : "수집 자료 없음"}</small></div>${chip(x.failed ? "수집 실패" : x.updatedAt ? "파일 확인" : "연결 대기", x.failed ? "red" : x.updatedAt ? "green" : "")}</div>`).join("")}</div>
-    <p>${d.legacy ? "기존 파일은 물류사 구분이 없어 한 번만 표시합니다." : d.aligned ? "연결이 확인된 상품만 합산합니다. 미연결 " + d.unmapped + "종은 물류사별로 표시합니다." : "수집일이 달라 상품과 판매량 합산을 보류했습니다."}</p></section>`;
+    <div class="grid">${d.sources.map((x) => `<div class="warehouse"><i class="violet">${icon("stock")}</i><div><b>${siteName(x.site)}</b><small>${x.updatedAt ? esc(x.updatedAt) + " · " + x.count + "종" : "재고 내역 없음"}</small></div>${chip(x.failed ? "조회 실패" : x.updatedAt ? "내역 확인" : "연결 필요", x.failed ? "red" : x.updatedAt ? "green" : "")}</div>`).join("")}</div>
+    <p>${d.legacy ? "기존 파일은 물류사 구분이 없어 한 번만 표시합니다." : d.aligned ? "연결이 확인된 상품만 합산합니다. 미연결 " + d.unmapped + "종은 물류사별로 표시합니다." : "기준일이 달라 상품과 판매량 합산을 보류했습니다."}</p></section>`;
 }
 const flowSteps = [
   {
@@ -457,7 +511,7 @@ const flowSteps = [
     guide: "주문하신 곳과 주문번호를 알려 주세요. 배송 상태와 송장번호를 확인해 드릴게요.",
   },
   {
-    title: "교환·반품/파손 사진",
+    title: "교환·반품·파손 사진",
     icon: "refresh",
     guide:
       "주문번호와 교환·반품 사유를 알려 주세요. 파손된 경우에는 사진 버튼으로 상품과 포장 상태를 보내 주세요. 송장의 이름과 주소는 가려 주세요.",
@@ -470,7 +524,7 @@ const flowSteps = [
 ];
 function flowPreview() {
   return `<section class="panel flow"><div class="heading"><h2>채널톡 상담 시작</h2>${chip("고객 화면 미리보기", "violet")}</div>
-    <p>무엇을 도와드릴까요?</p>
+    <p>${esc(customerNotices.chat.text)}</p>
     <div class="flowgrid">${flowSteps.map((f, i) => `<button data-act="flow:${i}" aria-pressed="false" aria-controls="guide">${icon(f.icon)}${f.title}</button>`).join("")}</div>
     <div id="guide" role="status" hidden></div>
     <small>버튼을 눌러 안내 문구를 확인하세요. 실제 채널톡에는 게시되지 않았습니다.</small></section>`;
@@ -485,15 +539,26 @@ function credentialList() {
   ];
 }
 function credentialControl(a) {
-  if (a.hold) return chip("중복 확인", "amber");
-  const state = chip(a.state || "설정 대기", a.configured ? "green" : "");
+  if (a.hold) return chip("중복 확인 필요", "amber");
+  const status = a.managed
+    ? a.configured
+      ? "서버 관리"
+      : "입력 미완료"
+    : a.configured
+      ? "저장 완료"
+      : a.rev
+        ? "잠김"
+        : a.slot
+          ? "미등록"
+          : "연결 필요";
+  const state = chip(status, a.configured ? "green" : a.rev || a.managed ? "amber" : "");
   if (!a.slot || a.managed) return state;
   return `<div class="secretbuttons">${state}${btn(a.rev ? "교체" : "입력", "vault:" + a.slot, "btn")}</div>`;
 }
 function credentialForm(id) {
   const a = credentialList().find((x) => x.slot === id);
   if (!a || a.managed) return;
-  const name = id === "channel_hook" ? "채널톡 웹훅" : a.name;
+  const name = id === "channel_hook" ? "채널톡 실시간 알림" : a.name;
   const caption =
     id === "channel_hook"
       ? "API Secret과 다른 32자 이상의 무작위 웹훅 전용 토큰을 사용하세요."
@@ -517,25 +582,25 @@ function directory() {
   const groups = [...new Set(accounts.filter((a) => !core.includes(a)).map((a) => a.group))];
   const selected = groups.includes(slotGroup) ? slotGroup : groups[0];
   const items = accounts.filter((a) => a.group === selected);
-  return `<section class="panel"><div class="heading"><h2>상담 · 발주 소통</h2>${chip(unlocked ? "보관함 사용 가능" : "보관함 잠김", unlocked ? "green" : "amber")}</div>
+  return `<section class="panel"><div class="heading"><h2>상담과 발주 메일</h2>${chip(unlocked ? "안전 저장 가능" : "보관함 잠김", unlocked ? "green" : "amber")}</div>
     <div class="grid adapters">${core
       .map(
         (
           a,
-        ) => `<div class="sitecard"><div class="heading"><h3>${a.id === "channel" ? "채널톡" : "네이버 메일"}</h3>${chip(a.id === "channel" ? "메인 상담" : "발주 소통", "violet")}</div>
-    <div class="pair"><span>${a.id === "channel" ? "Access Key / Secret" : "바디메디 발주 메일"}</span>${credentialControl(a)}</div>
-    ${a.id === "channel" ? `<div class="pair"><span>웹훅 인증</span>${credentialControl(hook)}</div>` : "<p>PDF·엑셀 첨부 초안만 생성합니다. 외부 발송은 꺼져 있습니다.</p>"}</div>`,
+        ) => `<div class="sitecard"><div class="heading"><h3>${a.id === "channel" ? "채널톡" : "네이버 메일"}</h3>${chip(a.id === "channel" ? "고객 상담" : "발주 전용", "violet")}</div>
+    <div class="pair"><span>${a.id === "channel" ? "계정 인증" : "바디메디 발주 메일"}</span>${credentialControl(a)}</div>
+    ${a.id === "channel" ? `<div class="pair"><span>실시간 알림 인증</span>${credentialControl(hook)}</div>` : "<p>PDF와 엑셀을 첨부한 메일 초안만 만듭니다.</p>"}</div>`,
       )
       .join("")}</div>
-    <p>${icon("lock")} ${unlocked ? "입력값은 암호화해 저장하며 다시 표시하지 않습니다." : "Railway에 마스터 키를 설정한 뒤 인증 정보를 저장할 수 있습니다."} 환경변수로 관리하는 계정은 서버에서만 교체할 수 있습니다.</p>
-    <div class="policies"><div><b>카카오톡 채널</b>${chip("채팅 OFF")}<small>알림톡 · 쿠폰 CRM 전용</small></div><div><b>아톡 전화</b>${chip("상담 제외")}<small>표기용 번호 1개 · ARS 자동 안내 후 종료</small></div></div>
-    <small>운영 방침입니다. 카카오톡과 아톡의 실제 설정은 별도로 적용합니다.</small></section>
-    <section class="panel"><div class="heading"><h2>이지어드민 · 물류사 2곳</h2>${chip("역할별 계정 6개", "violet")}</div>
+    <p>${icon("lock")} ${unlocked ? "계정 정보는 암호화해 저장하며 다시 표시하지 않습니다." : "관리자가 보관함을 열면 계정 정보를 저장할 수 있습니다."} ‘서버 관리’ 계정은 관리자에게 변경을 요청하세요.</p>
+    <div class="policies"><div><b>카카오톡 채널</b>${chip("알림 전용")}<small>알림톡과 쿠폰을 보냅니다.</small></div><div><b>전화 안내</b>${chip("ARS 안내")}<small>채팅과 게시판 이용 방법을 안내합니다.</small></div></div>
+    <small>카카오톡과 아톡 설정은 각 서비스에서 변경하세요.</small></section>
+    <section class="panel"><div class="heading"><h2>이지어드민 · 물류사 2곳</h2>${chip("업무별 계정 6개", "violet")}</div>
     <div class="grid adapters">${logistics.map((x) => `<div class="sitecard"><div class="heading"><h3>${siteName(x.site)}</h3><small>${x.site}</small></div>${x.roles.map((r) => `<div class="pair"><b>${r.name}</b>${credentialControl(r)}</div>`).join("")}</div>`).join("")}</div></section>
-    <section class="panel"><div class="heading"><h2>판매처와 업무 채널</h2>${chip("판매처 23슬롯", "violet")}</div>
+    <section class="panel"><div class="heading"><h2>판매처와 업무 도구</h2>${chip("판매처 계정 23개", "violet")}</div>
     <div class="filters">${groups.map((g) => btn(g + " " + accounts.filter((a) => a.group === g).length, "slots:" + g, selected === g ? "selected" : "")).join("")}</div>
-    <div class="accountlist">${items.map((a) => `<div class="account"><div><b>${esc(a.name)}${a.hold ? " · 두 번째 행" : ""}</b><small>${a.id === "reply_ai" ? "정책 기반 · 발송 전 검토" : a.id}</small></div>${credentialControl(a)}</div>`).join("")}</div>
-    <p>${selected === "스마트스토어" ? "공쥬샵 제외 · 누브릭 두 번째 행은 별도 계정 확인 전까지 수집하지 않습니다." : selected === "기타 판매처" ? "주문·정산 등 업무용입니다. CS 인박스에는 수집하지 않습니다." : "설정 상태는 연결 성공 여부와 다릅니다. 판매처 문의는 기본 Q&A만 수집 대상입니다."}</p></section>`;
+    <div class="accountlist">${items.map((a) => `<div class="account"><div><b>${esc(a.name)}${a.hold ? " · 추가 계정" : ""}</b>${a.id === "reply_ai" ? "<small>기본 답변으로 초안 작성</small>" : ""}</div>${credentialControl(a)}</div>`).join("")}</div>
+    <p>${selected === "스마트스토어" ? "누브릭 추가 계정은 중복 여부를 확인한 뒤 연결합니다." : selected === "기타 판매처" ? "주문과 정산에 사용합니다. CS 인박스에는 표시되지 않습니다." : "계정을 저장한 뒤 실제 연결을 확인하세요. 판매처 문의는 Q&A만 받습니다."}</p></section>`;
 }
 let slotGroup = "카페24",
   inboxFilter = "전체",

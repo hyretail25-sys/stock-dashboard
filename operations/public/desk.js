@@ -47,15 +47,15 @@ function shellHeader(key) {
             timeZone: "Asia/Seoul",
           })
         : d.tickets
-          ? "문의 파일 기준"
-          : "채널 연결 대기"
+          ? "저장된 문의 기준"
+          : "채널 연결 필요"
       : key === "settings"
         ? "관리자 전용"
         : mdDate(d.updatedAt) + " " + d.updatedAt.slice(11) + " 기준";
   const warn = key === "cs" ? sync.failed : key !== "settings" && (d.stale || (!d.legacy && !d.complete));
-  const status = key === "cs" ? "조회 실패" : !d.legacy && !d.complete ? "일부 수집" : "갱신 지연";
+  const status = key === "cs" ? "조회 실패" : !d.legacy && !d.complete ? "일부만 확인" : "업데이트 지연";
   return `<header class="topline"><div class="pageTitle"><h1>${pages[key]}</h1>${key === "home" ? `<span class="today">${stamp}</span>` : ""}</div>
- <div class="sync">${warn ? `<span class="signal amber" title="수집 상태를 확인하세요">${status}</span>` : ""}<span class="syncstamp">${esc(info)}</span>
+ <div class="sync">${warn ? `<span class="signal amber" title="최근 조회 시각을 확인하세요">${status}</span>` : ""}<span class="syncstamp">${esc(info)}</span>
  <button class="btn" title="저장된 데이터 다시 읽기" aria-label="새로고침" data-act="reload">${icon("refresh")}</button><button class="mobile" aria-label="로그아웃" data-act="logout">${icon("logout")}</button></div></header>`;
 }
 function stock() {
@@ -66,7 +66,7 @@ function stock() {
     ["안전재고 미달", d.rows.filter((r) => r.low).length],
   ];
   return `<section class="stocktop panel">${stats.map(([s, n]) => action(`<span>${s === "전체" ? "전체 품목" : s}</span><b>${n}<small>종</small></b>`, "filter:" + s, "statcell" + (filter === s ? " on" : ""))).join("")}</section>
- <section class="panel stockpanel"><div class="stocktools"><div class="filters">${["전체", "품절", "발주 필요", "주의", "충분", "판매없음"].map((s) => action(s, "filter:" + s, filter === s ? "selected" : "")).join("")}</div>
+ <section class="panel stockpanel"><div class="stocktools"><div class="filters">${["전체", "품절", "발주 필요", "주의", "충분", "판매없음"].map((s) => action(s === "판매없음" ? "판매 없음" : s, "filter:" + s, filter === s ? "selected" : "")).join("")}</div>
  <div class="toolset"><label class="search">${icon("search")}<input id="query" aria-label="상품 검색" placeholder="상품명 또는 코드" value="${esc(query)}"></label>${action(glyph("building") + "물류사", "sources")}</div></div>
  <div class="stocktable" id="stocktable">${stockTable()}</div>
  <div class="stocknote">${icon("clock")}<span>¹ 일평균 출고는 최근 7일 이지어드민 발주량으로 추정합니다. 소진일은 수집 시점의 가용재고 기준입니다.</span></div></section>`;
@@ -98,7 +98,7 @@ function stockTable() {
     ["상품명"],
     ["상태"],
     ["현재고", "stock"],
-    ["접수", "backlog"],
+    ["주문 접수", "backlog"],
     ["가용재고", "available"],
     ["일평균 출고¹", "sales"],
     ["안전 / 적정"],
@@ -109,7 +109,14 @@ function stockTable() {
     .map((r) => {
       const bar = r.days === null ? 0 : Math.min(100, (r.days / (r.weeks * 7 + 21)) * 100);
       const t = tone(r),
-        status = r.low ? "안전 미달" : r.status;
+        status =
+          r.status === "품절"
+            ? "품절"
+            : r.low
+              ? "안전재고 미달"
+              : r.status === "판매없음"
+                ? "판매 없음"
+                : r.status;
       return `<tr><td>${btn(title(r), "item:" + r.code, "bare")}</td><td>${chip(status, t)}</td>
  <td data-label="현재고">${fmt(r.stock)}</td><td>${fmt(r.backlog)}</td><td>${fmt(r.available)}</td>
  <td data-label="일평균 출고¹">${(r.sales / 7).toLocaleString("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</td>
@@ -142,7 +149,7 @@ function po() {
     .join("");
   const list = groups[stage];
   return `<section class="pipeline panel">${stages}</section>
- <div class="sectionTitle"><div><h2>${["자동 생성된 발주 초안", "승인 및 발송 대기", "발주 완료 · 입고 예정", "입고 수량 대조"][stage]}</h2><small>${stage < 2 ? "공급사별 묶음 · 기본 적정재고 " + d.store.settings.weeks + "주" : "확정 발주번호와 물류사별 입고 이력 기준"}</small></div>${go("settings", "공급사 설정")}</div>
+ <div class="sectionTitle"><div><h2>${["자동 발주 초안", "승인·발송 대기", "발주 완료 · 입고 예정", "입고 수량 확인"][stage]}</h2><small>${stage < 2 ? "공급사별 묶음 · 기본 적정재고 " + d.store.settings.weeks + "주" : "확정 발주번호와 물류사별 입고 이력 기준"}</small></div>${go("settings", "공급사 설정")}</div>
  <div class="ordercards">${
    list
      .map((g) => {
@@ -155,7 +162,7 @@ function po() {
          s = supplier(g.supplierId),
          lines = g.lines.map(row);
        return action(
-         `<div class="supplierline"><i>${glyph("building")}</i><div><h3>${esc(s?.name || "공급사 미지정")}</h3><small>${s ? "납기 요청 " + g.due : "공급사와 단가를 연결하세요"}</small></div>${chip(g.total == null ? "정보 필요" : g.approved ? "승인됨 · 미발송" : g.queued ? "승인 대기" : "자동 생성", g.total == null || (g.queued && !g.approved) ? "amber" : g.approved ? "green" : "violet")}</div>
+         `<div class="supplierline"><i>${glyph("building")}</i><div><h3>${esc(s?.name || "공급사 미등록")}</h3><small>${s ? "납기 요청 " + g.due : "공급사와 단가를 등록하세요"}</small></div>${chip(g.total == null ? "등록 필요" : g.approved ? "승인 완료 · 미발송" : g.queued ? "승인 대기" : "자동 생성", g.total == null || (g.queued && !g.approved) ? "amber" : g.approved ? "green" : "violet")}</div>
    ${lines.map((r) => `<div class="lineitem">${title(r, r.cost ? "단가 " + money(r.cost) : "단가 미등록")}<b>${fmt(r.qty)}개</b></div>`).join("")}
    <div class="totalrow"><small>${lines.length}종 · ${fmt(sum(lines.map((r) => r.qty)))}개</small><strong>${g.total == null ? "금액 미정" : money(g.total)}</strong>${icon("chev")}</div>`,
          "po:" + id,
@@ -163,9 +170,9 @@ function po() {
        );
      })
      .join("") ||
-   `<section class="panel noorders">${empty(stage < 2 ? "po" : "stock", ["발주가 필요한 상품이 없습니다", "승인 대기 중인 발주서가 없습니다", d.inbound ? "입고 예정인 발주가 없습니다" : "확정 발주 내역 연결 대기", d.receiptsLinked ? "입고 대조할 내역이 없습니다" : "입고 이력 연결 대기"][stage], ["적정재고나 안전재고가 부족하면 공급사별 초안이 생성됩니다.", "초안에서 승인 요청을 저장하면 이곳에 표시됩니다.", "실제 발주한 내역만 이곳에 표시됩니다.", "입고 수량을 발주 수량과 대조합니다."][stage])}${stage === 0 ? go("stock", "재고 현황 보기") : action("초안 보기", "stage:0")}</section>`
+   `<section class="panel noorders">${empty(stage < 2 ? "po" : "stock", ["발주가 필요한 상품이 없습니다", "승인 대기 중인 발주서가 없습니다", d.inbound ? "입고 예정인 발주가 없습니다" : "발주 내역 연결 필요", d.receiptsLinked ? "입고 대조할 내역이 없습니다" : "입고 내역 연결 필요"][stage], ["적정재고나 안전재고가 부족하면 공급사별 초안이 생성됩니다.", "초안에서 승인 요청을 저장하면 이곳에 표시됩니다.", "실제 발주한 내역만 이곳에 표시됩니다.", "입고 수량을 발주 수량과 대조합니다."][stage])}${stage === 0 ? go("stock", "재고 현황 보기") : action("초안 보기", "stage:0")}</section>`
  }</div>
- <div class="panel dispatch">${icon("lock")}<div><b>바디메디 발주 소통 메일</b><small>네이버 메일 · PDF와 엑셀 첨부 초안</small></div>${chip("외부 발송 꺼짐")}</div>`;
+ <div class="panel dispatch">${icon("lock")}<div><b>바디메디 발주 메일</b><small>네이버 메일 · PDF와 엑셀 첨부 초안</small></div>${chip("발송 잠김")}</div>`;
 }
 async function openPO(index) {
   const g = d.drafts[index],
@@ -182,11 +189,11 @@ async function openPO(index) {
   activePO = p;
   review = { supplierId: g.supplierId, revision: p.revision };
   modal.classList.add("drawer");
-  modal.innerHTML = `<div class="drawerhead"><div><small>발주서 미리보기</small><h2>${esc(p.supplier)}</h2></div>${chip(p.approved ? "내부 승인됨" : p.saved ? "승인 대기" : "초안", p.approved ? "green" : p.saved ? "amber" : "violet")}<button aria-label="닫기" data-act="close">${icon("close")}</button></div>
+  modal.innerHTML = `<div class="drawerhead"><div><small>발주서 미리보기</small><h2>${esc(p.supplier)}</h2></div>${chip(p.approved ? "승인 완료" : p.saved ? "승인 대기" : "초안", p.approved ? "green" : p.saved ? "amber" : "violet")}<button aria-label="닫기" data-act="close">${icon("close")}</button></div>
  <div class="orderfacts"><div><small>납기 요청일</small><b>${p.due}</b></div><div><small>품목 수</small><b>${p.lines.length}종</b></div><div><small>합계</small><b>${money(p.total)}</b></div></div>
  <div class="docbar"><div>${["PDF", "엑셀", "메일"].map((n, i) => action(n, "preview:" + i, i === 0 ? "picked" : "")).join("")}</div><span id="getDoc"></span></div>
  <div id="docview" aria-live="polite"></div>
- <footer><div><b>${p.approved ? "승인 완료 · 미발송" : p.saved ? "내부 승인 대기" : "발주서 초안"}</b><small>${p.saved && !p.canApprove && !p.approved ? "대표 계정에서 승인할 수 있습니다." : "공급사에 자동 발송되지 않습니다."}</small></div>${p.approved ? chip("승인 완료", "green") : p.saved ? (p.canApprove ? action(icon("check") + "내부 승인", "approve", "primary") : '<button class="btn" disabled>승인</button>') : action("승인 요청", "poqueue", "primary")}</footer><p role="alert" id="error"></p>`;
+ <footer><div><b>${p.approved ? "승인 완료 · 미발송" : p.saved ? "승인 대기" : "발주서 초안"}</b><small>${p.saved && !p.canApprove && !p.approved ? "대표 계정에서 승인할 수 있습니다." : "공급사에 자동 발송되지 않습니다."}</small></div>${p.approved ? chip("승인 완료", "green") : p.saved ? (p.canApprove ? action(icon("check") + "승인하기", "approve", "primary") : '<button class="btn" disabled>승인</button>') : action("승인 요청", "poqueue", "primary")}</footer><p role="alert" id="error"></p>`;
   modal.showModal();
   await preview(0);
 }
@@ -295,7 +302,7 @@ function cs() {
  <section class="desk panel" data-pane="${pane}">
  <div class="queue"><div class="paneTitle"><h2>문의 목록 ${countTag(items.length)}</h2>${channel.configured && d.connections.unlocked ? btn(icon("refresh") + "가져오기", "sync", "link") : go("settings", "연동 설정")}</div>
  <div class="tabs">${tabs.map((n) => action(n, "inbox:" + n, n === inboxFilter ? "picked" : "")).join("")}</div>
- <div class="tickets">${items.map((x) => action(`<div class="qmeta">${chip(channelName(x), x.account === "channel" ? "violet" : "")}<b>${esc(x.kind)}</b>${x.held ? chip("보류", "amber") : x.queued ? chip("검토 중", "green") : x.priority === "urgent" ? chip("긴급", "red") : ""}<time data-wait="${all.indexOf(x)}">${esc(waitTime(x))}</time></div><span class="excerpt">${esc(x.text)}</span>`, "ticket:" + all.indexOf(x), "ticket" + (x === t ? " chosen" : ""))).join("") || empty("cs", d.tickets ? "표시할 문의가 없습니다" : "문의 연결 대기", d.tickets ? "다른 분류를 선택해 보세요." : "채널톡과 판매처 Q&A를 연결하세요.")}</div>
+ <div class="tickets">${items.map((x) => action(`<div class="qmeta">${chip(channelName(x), x.account === "channel" ? "violet" : "")}<b>${esc(x.kind)}</b>${x.held ? chip("보류", "amber") : x.queued ? chip("승인 대기", "green") : x.priority === "urgent" ? chip("긴급", "red") : ""}<time data-wait="${all.indexOf(x)}">${esc(waitTime(x))}</time></div><span class="excerpt">${esc(x.text)}</span>`, "ticket:" + all.indexOf(x), "ticket" + (x === t ? " chosen" : ""))).join("") || empty("cs", d.tickets ? "표시할 문의가 없습니다" : "문의 채널 연결 필요", d.tickets ? "다른 분류를 선택해 보세요." : "채널톡과 판매처 Q&A를 연결하세요.")}</div>
  ${action(glyph("thread") + "채널톡 상담 메뉴" + icon("chev"), "flowmodal", "flowlink")}</div>
  <div class="chat"><div class="paneTitle"><h2>${t ? esc(t.kind) + " 문의" : "대화"}</h2>${t ? chip(source?.name || t.channel, "violet") : ""}</div>
  <div class="timeline">${t ? `<div class="dateline">${esc(t.at.slice(0, 10).replaceAll("-", ". "))}</div>${messages.map((m) => `<div class="turn ${m.role === "manager" ? "mine" : ""}"><small>${m.role === "manager" ? "상담사" : "고객"} · ${esc(m.at.slice(11, 16))}</small><div>${esc(m.text)}</div></div>`).join("")}` : empty("cs", "선택한 대화가 없습니다", "문의 목록에서 대화를 선택하세요.")}</div>
@@ -312,13 +319,13 @@ function orderInfo(t, r) {
     ["택배사", o?.carrier],
     ["송장번호", o?.tracking],
   ];
-  return `<div class="shipment">${glyph("truck")}<b>이지어드민</b>${chip(o?.state || (r?.matchCount > 1 ? "여러 건 일치" : r ? "일치 없음" : "조회 대기"), o?.state ? "green" : "")}</div><dl>${fields.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v || "—")}</dd></div>`).join("")}</dl>`;
+  return `<div class="shipment">${glyph("truck")}<b>이지어드민</b>${chip(o?.state || (r?.matchCount > 1 ? "주문 확인 필요" : r ? "주문 없음" : "조회 전"), o?.state ? "green" : "")}</div><dl>${fields.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v || "—")}</dd></div>`).join("")}</dl>`;
 }
 function composer(t, r) {
-  return `<div class="draft"><div class="drafttitle">${glyph("spark")}<b>AI 답변 초안</b><span id="queued">${r?.saved ? "검토 대기" : r?.review ? "승인 필수" : ""}</span>${r?.canAI ? action("생성", "gen", "link") : ""}</div>
+  return `<div class="draft"><div class="drafttitle">${glyph("spark")}<b>AI 답변 초안</b><span id="queued">${r?.saved ? "승인 대기" : r?.review ? "승인 필요" : ""}</span>${r?.canAI ? action("생성", "gen", "link") : ""}</div>
  <textarea id="message" aria-label="답변 초안" maxlength="4000" ${r ? "readonly" : "disabled"} placeholder="${r ? "수정을 눌러 답변을 작성하세요." : "문의를 선택하면 초안이 표시됩니다."}">${esc(r ? (edits.get(r.revision) ?? r.saved?.message ?? r.message) : "")}</textarea>
- <div class="replybar">${r ? action(glyph("edit") + "수정", "draftedit", "edit") + action(t.held ? "보류 해제" : "보류", "hold", "edit") + action("승인 요청", "review", "primary") : ""}<button disabled class="btn" title="외부 발송 꺼짐">${glyph("send")}바로 발송</button></div></div>
- <small class="safety">${icon("lock")} ${r?.canAI ? "AI 생성 가능" : "정책 문구 사용"} · 외부 발송 꺼짐</small>`;
+ <div class="replybar">${r ? action(glyph("edit") + "수정", "draftedit", "edit") + action(t.held ? "보류 해제" : "보류", "hold", "edit") + action("승인 요청", "review", "primary") : ""}<button disabled class="btn" title="발송 잠김">${glyph("send")}바로 발송</button></div></div>
+ <small class="safety">${icon("lock")} ${r?.canAI ? "AI 생성 가능" : "기본 답변 사용"} · 발송 잠김</small>`;
 }
 async function hydrateReply() {
   const t = selectedTicket(),
@@ -353,7 +360,7 @@ document.addEventListener("click", async (e) => {
         stockPage = 0;
         return render();
       case "sources":
-        return show("수집 현황", sources());
+        return show("재고 조회 현황", sources());
       case "stage":
         stage = +v;
         return render();
@@ -398,7 +405,7 @@ document.addEventListener("click", async (e) => {
       case "searchOrder":
         return show(
           "주문 · 송장 조회",
-          `<form id="order" class="line"><input name="order" aria-label="주문번호" placeholder="주문번호 전체 입력" required ${d.ordersLinked ? "" : "disabled"}><button class="primary" ${d.ordersLinked ? "" : "disabled"}>조회</button></form><div id="result">${d.ordersLinked ? "" : "<p>주문 파일 연결 대기 중입니다.</p>"}</div>`,
+          `<form id="order" class="line"><input name="order" aria-label="주문번호" placeholder="주문번호 전체 입력" required ${d.ordersLinked ? "" : "disabled"}><button class="primary" ${d.ordersLinked ? "" : "disabled"}>조회</button></form><div id="result">${d.ordersLinked ? "" : "<p>주문 내역을 먼저 연결하세요.</p>"}</div>`,
         );
       case "draftedit":
         $("#message").readOnly = false;
@@ -427,7 +434,7 @@ document.addEventListener("click", async (e) => {
         await load();
         notice(
           cmd === "review"
-            ? "내부 검토 요청을 저장했습니다."
+            ? "승인을 요청했습니다. 고객에게는 발송되지 않았습니다."
             : held
               ? "문의를 보류했습니다."
               : "보류를 해제했습니다.",

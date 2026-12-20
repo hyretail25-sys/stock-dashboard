@@ -165,7 +165,7 @@ function fixture() {
             ]);
           if (
             el.matches(
-              ".drawer footer small,nav a span,.chip,.step b,.btn,.primary,.link,h1,.sort,.filters button,.tabs button,.statcell span,.product b,th,.qmeta time",
+              ".notice-types button,.drawer footer small,nav a span,.chip,.step b,.btn,.primary,.link,h1,.sort,.filters button,.tabs button,.statcell span,.product b,th,.qmeta time",
             ) &&
             el.firstChild
           ) {
@@ -195,6 +195,40 @@ function fixture() {
       for (const view of ["home", "cs", "po", "stock", "settings"]) {
         await nav(view);
         await snap(view);
+        if (view === "settings") {
+          assert.deepEqual(await p.locator("nav a span").allTextContents(), [
+            "오늘 할 일",
+            "CS 인박스",
+            "발주 관리",
+            "재고 현황",
+            "연동·설정",
+          ]);
+          assert.doesNotMatch(
+            await p.locator("main").innerText(),
+            /슬롯|환경변수|채팅 OFF|cafe24_01|CRM|MOQ/,
+          );
+          const field = p.locator("#template-text");
+          const count = await p.locator(".notice-types button").count();
+          assert.equal(count, 4);
+          for (const name of ["footer", "chat", "qa", "ars"]) {
+            await p.click('[data-act="template:' + name + '"]');
+            const message = await field.inputValue();
+            assert.doesNotMatch(message, /종료|중단|불가|전화|받지 않|연결되지/);
+            assert.match(
+              message,
+              { footer: /채팅과 게시판/, chat: /섭취법/, qa: /공개 글/, ars: /한양리테일 고객센터/ }[name],
+            );
+            assert.equal(await p.locator(".notice-types [aria-pressed=true]").count(), 1);
+            await snap("notice-" + name, name === "ars");
+            await p.click("[data-act=selectText]");
+            assert.equal(
+              await field.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd)),
+              message,
+            );
+            assert.equal(await field.evaluate((el) => el.readOnly), true);
+          }
+          await p.click('[data-act="template:footer"]');
+        }
         if (view === "stock") {
           for (let n = 1; n < 4; n++) {
             await act("pg:" + n);
@@ -258,7 +292,7 @@ function fixture() {
     await act("hold");
     await p.waitForSelector("text=보류 해제");
     await act("review");
-    await p.waitForSelector("text=검토 대기");
+    await p.waitForSelector("#queued:text-is('승인 대기')");
     await nav("po");
     await act("stage:0");
     await act("po:0");
