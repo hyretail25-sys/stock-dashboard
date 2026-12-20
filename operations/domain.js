@@ -76,6 +76,21 @@ function feeds(dir) {
           text: t.text,
           order: field(t.order ?? ""),
           at: field(t.at),
+          priority: t.priority === "urgent" ? "urgent" : "normal",
+          messages: Array.isArray(t.messages)
+            ? t.messages.slice(-50).map((m) => ({
+                at: field(m.at),
+                role: m.role === "manager" ? "manager" : "user",
+                text: field(m.text, 4000),
+              }))
+            : [],
+          history: Array.isArray(t.history)
+            ? t.history.slice(0, 12).map((h) => ({
+                at: field(h.at),
+                kind: field(h.kind),
+                text: field(h.text, 600),
+              }))
+            : [],
         };
       }) ?? null;
   const orders =
@@ -86,6 +101,7 @@ function feeds(dir) {
       carrier: field(o.carrier ?? ""),
       tracking: field(o.tracking ?? ""),
       state: field(o.state),
+      product: field(o.product ?? "", 300),
     })) ?? null;
   const purchases = optional("purchases"),
     receipts = optional("receipts");
@@ -108,7 +124,15 @@ function feeds(dir) {
               .map((r) => r.qty),
           )
         : null;
-      return { site: source(p).site, po: p.po, code: p.code, due: p.due, qty, received };
+      return {
+        site: source(p).site,
+        supplier: field(p.supplier ?? ""),
+        po: p.po,
+        code: p.code,
+        due: p.due,
+        qty,
+        received,
+      };
     }) ?? null;
   return { tickets, orders, inbound, receiptsLinked: receipts !== null };
 }

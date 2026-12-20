@@ -58,6 +58,15 @@ function ticketDraft(t, orders, policies) {
     message,
     review: !shipping || !tracking,
     matchCount: matches.length,
+    order: order
+      ? {
+          site: order.site,
+          carrier: order.carrier,
+          tracking: order.tracking,
+          state: order.state,
+          product: order.product,
+        }
+      : null,
     state: order?.state || "",
     tracking,
     source: accounts.find((a) => a.id === t.account)?.name || t.channel,
@@ -74,12 +83,32 @@ function reviewQueue(db) {
   db.exec(
     "CREATE TABLE IF NOT EXISTS reviews (ref TEXT PRIMARY KEY, kind TEXT, revision TEXT, message TEXT, updated TEXT)",
   );
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS workflow_states(ref TEXT PRIMARY KEY,revision TEXT NOT NULL,state TEXT NOT NULL,updated TEXT NOT NULL)",
+  );
+  const status = db.prepare("SELECT state FROM workflow_states WHERE ref=? AND revision=?");
+  const mark = db.prepare(
+    "INSERT INTO workflow_states VALUES(?,?,?,?) ON CONFLICT(ref) DO UPDATE SET revision=excluded.revision,state=excluded.state,updated=excluded.updated",
+  );
   const lookup = db.prepare("SELECT revision,message,updated FROM reviews WHERE ref=?");
   const write = db.prepare(
     "INSERT INTO reviews VALUES (?,?,?,?,?) ON CONFLICT(ref) DO UPDATE SET revision=excluded.revision,message=excluded.message,updated=excluded.updated",
   );
   const ref = (kind, key) => stamp([kind, key]);
   return {
+    state(kind, key, draft) {
+      return status.get(ref(kind, key), draft.revision)?.state || "";
+    },
+    hold(key, draft, held) {
+      mark.run(ref("cs", key), draft.revision, held ? "held" : "", new Date().toISOString());
+      return { held, sent: false };
+    },
+    approve(key, draft) {
+      check(this.get("po", key, draft));
+      if (this.state("po", key, draft) !== "approved")
+        mark.run(ref("po", key), draft.revision, "approved", new Date().toISOString());
+      return { approved: true, sent: false };
+    },
     get(kind, key, draft) {
       const r = lookup.get(ref(kind, key));
       return r?.revision === draft.revision ? r : null;
@@ -91,6 +120,7 @@ function reviewQueue(db) {
         prev = lookup.get(id);
       if (prev?.revision !== draft.revision || prev.message !== message)
         write.run(id, kind, draft.revision, message, new Date().toISOString());
+      if (kind === "cs") this.hold(key, draft, false);
       return { status: "검토 대기", sent: false };
     },
   };

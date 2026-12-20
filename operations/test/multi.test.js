@@ -180,3 +180,30 @@ test("supplier draft generates Korean PDF, spreadsheet and unsent multipart mess
   await assert.rejects(build({ ...p, to: "x\r\nTo: xxx" }, "eml"));
   assert.throws(() => purchase(inv, store, null));
 });
+test("holds are isolated per account and cleared on review, never sent", () => {
+  const db = new DatabaseSync(":memory:"),
+    q = reviewQueue(db);
+  const key = ["channel", "one"],
+    d = { revision: "original" };
+  assert.deepEqual(q.hold(key, d, true), { held: true, sent: false });
+  assert.equal(q.state("cs", key, d), "held");
+  assert.equal(q.state("cs", ["smart_01", "one"], d), "");
+  assert.equal(q.state("cs", key, { revision: "changed" }), "");
+  q.enqueue("cs", key, d, { revision: d.revision, message: "검토 요청" });
+  assert.equal(q.state("cs", key, d), "");
+  db.close();
+});
+test("purchase needs matching review before internal approval and expires on change", () => {
+  const db = new DatabaseSync(":memory:"),
+    q = reviewQueue(db),
+    d = { revision: "draft" },
+    key = "supplier";
+  assert.throws(() => q.approve(key, d));
+  q.enqueue("po", key, d, { revision: d.revision, message: "검토 요청" });
+  for (let i = 0; i < 2; i++) assert.deepEqual(q.approve(key, d), { approved: true, sent: false });
+  assert.equal(q.state("po", key, d), "approved");
+  assert.equal(q.state("po", key, { revision: "changed" }), "");
+  assert.throws(() => q.approve(key, { revision: "changed" }));
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM workflow_states").get().n, 1);
+  db.close();
+});

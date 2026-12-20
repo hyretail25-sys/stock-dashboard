@@ -16,6 +16,10 @@ const root = resolve(__dirname, "..");
 const assets = new Map([
   ["/", "index.html"],
   ["/app.js", "app.js"],
+  ["/desk.js", "desk.js"],
+  ["/desk.css", "desk.css"],
+  ["/pdf.mjs", "../node_modules/pdfjs-dist/build/pdf.min.mjs"],
+  ["/pdf.worker.mjs", "../node_modules/pdfjs-dist/build/pdf.worker.min.mjs"],
   ["/style.css", "style.css"],
   ["/font.woff2", "PretendardVariable.woff2"],
   ["/font-license", "Pretendard-LICENSE.txt"],
@@ -24,6 +28,7 @@ const types = {
   html: "text/html; charset=utf-8",
   css: "text/css",
   js: "text/javascript",
+  mjs: "text/javascript",
   woff2: "font/woff2",
   txt: "text/plain",
   png: "image/png",
@@ -101,6 +106,7 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
   const channel = channelService(vault, adapters.channelFetch);
   const inbox = () => channel.combine(feeds(dir));
   const queue = reviewQueue(db);
+  const canApprove = !!env.OPS_APPROVER && env.OPS_APPROVER === env.ADMIN_USER;
   const snapshot = () => loadStock(dir, root);
   const ingredients = () => read(join(root, "ingredients.json"));
   function save(input) {
@@ -250,7 +256,7 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
         }
         return json(saved ? 200 : 409, {});
       }
-      if (post && ["/api/reply", "/api/review", "/api/ai"].includes(path)) {
+      if (post && ["/api/reply", "/api/review", "/api/ai", "/api/hold"].includes(path)) {
         const { tickets, orders } = inbox(),
           store = config();
         const t = tickets?.find(
@@ -266,20 +272,54 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
             canAI: !!adapters.model && kinds.includes(t.kind) && !!store.policies[t.kind],
           });
         if (body.revision !== draft.revision) return json(409, {});
+        if (path === "/api/hold") {
+          check(typeof body.held === "boolean");
+          return json(200, queue.hold(key, draft, body.held));
+        }
         if (path === "/api/ai") {
           if (!adapters.model) return json(403, {});
           return json(200, { message: await aiDraft(t, draft, store.policies, adapters.model) });
         }
         return json(200, queue.enqueue("cs", key, draft, body));
       }
-      if (post && ["/api/purchase", "/api/purchase-review", "/api/document"].includes(path)) {
+      if (
+        post &&
+        [
+          "/api/purchase",
+          "/api/purchase-review",
+          "/api/document",
+          "/api/purchase-approve",
+          "/api/sheet-preview",
+        ].includes(path)
+      ) {
         const store = config(),
           stock = snapshot(),
           inv = inventory(stock, store, feeds(dir).inbound);
         const draft = purchase(inv, store, body.supplierId);
         const key = body.supplierId;
-        if (path === "/api/purchase") return json(200, { ...draft, saved: !!queue.get("po", key, draft) });
+        if (path === "/api/purchase")
+          return json(200, {
+            ...draft,
+            saved: !!queue.get("po", key, draft),
+            approved: queue.state("po", key, draft) === "approved",
+            canApprove,
+          });
         if (body.revision !== draft.revision) return json(409, {});
+        if (path === "/api/purchase-approve") {
+          if (!canApprove) return json(403, {});
+          return json(200, queue.approve(key, draft));
+        }
+        if (path === "/api/sheet-preview") {
+          const { readSheet } = require("read-excel-file/node");
+          const rows = await readSheet(await build(draft, "xlsx"));
+          const lines = rows
+            .slice(4, 4 + draft.lines.length)
+            .map(([code, name, qty, cost]) => ({ code, name, qty, cost, amount: qty * cost }));
+          check(
+            lines.length === draft.lines.length && lines.reduce((a, l) => a + l.amount, 0) === draft.total,
+          );
+          return json(200, { lines, total: draft.total });
+        }
         if (path === "/api/purchase-review")
           return json(
             200,
@@ -311,14 +351,21 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
         const sources = stock.sources;
         for (const g of inv.drafts) {
           if (g.supplierId && g.total > 0 && Number.isSafeInteger(g.total)) {
-            g.queued = !!queue.get("po", g.supplierId, purchase(inv, store, g.supplierId));
+            const draft = purchase(inv, store, g.supplierId);
+            g.queued = !!queue.get("po", g.supplierId, draft);
+            g.approved = queue.state("po", g.supplierId, draft) === "approved";
           }
         }
         const displayTickets =
-          tickets?.map((t) => ({
-            ...t,
-            queued: !!queue.get("cs", [t.account || t.channel, t.id], ticketDraft(t, orders, store.policies)),
-          })) ?? null;
+          tickets?.map((t) => {
+            const key = [t.account || t.channel, t.id],
+              draft = ticketDraft(t, orders, store.policies);
+            return {
+              ...t,
+              held: queue.state("cs", key, draft) === "held",
+              queued: !!queue.get("cs", key, draft),
+            };
+          }) ?? null;
         for (const r of inv.rows) r.photo = !!photo(r);
         const ing = ingredients();
         return json(200, {

@@ -19,7 +19,7 @@ function native(obj) {
   return allowedTicket({ ...obj, account: "channel", channel: "채널톡", type: "chat" });
 }
 function normalize(chat, messages) {
-  const latest = messages
+  const conversation = messages
     .filter(
       (m) =>
         m.chatType === "userChat" &&
@@ -31,7 +31,8 @@ function normalize(chat, messages) {
         native(m) &&
         (m.plainText?.trim() || m.files?.length),
     )
-    .sort((a, b) => b.createdAt - a.createdAt)[0];
+    .sort((a, b) => a.createdAt - b.createdAt);
+  const latest = conversation.at(-1);
   if (!latest || latest.personType !== "user") return null;
   const image = latest.files?.some((f) => f.contentType?.startsWith("image/"));
   const text = mask(
@@ -45,6 +46,24 @@ function normalize(chat, messages) {
     account: "channel",
     id: chat.id,
     kind: category(text),
+    messages: conversation
+      .filter((m) => Number.isFinite(m.createdAt))
+      .map((m) => ({
+        role: m.personType,
+        at: new Date(m.createdAt + 32400000).toISOString().slice(0, 16).replace("T", " "),
+        text: mask(
+          [
+            m.plainText?.trim(),
+            m.files?.length
+              ? m.files.some((f) => f.contentType?.startsWith("image/"))
+                ? "[사진 첨부]"
+                : "[파일 첨부]"
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" "),
+        ),
+      })),
     text,
     at: new Date(latest.createdAt + 32400000).toISOString().slice(0, 16).replace("T", " "),
     site: "",
