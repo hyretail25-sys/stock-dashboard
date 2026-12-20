@@ -1,0 +1,246 @@
+"use strict";
+const { createServer } = require("node:http");
+const { DatabaseSync } = require("node:sqlite");
+const { randomBytes, randomUUID, scryptSync, scrypt, timingSafeEqual } = require("node:crypto");
+const { promisify } = require("node:util");
+const { join, resolve } = require("node:path");
+const { existsSync, mkdirSync, readFileSync } = require("node:fs");
+const { read, integer, field, check, feeds, inventory, kst } = require("./domain");
+const root = resolve(__dirname, "..");
+const assets = new Map([
+  ["/", "index.html"],
+  ["/app.js", "app.js"],
+  ["/style.css", "style.css"],
+  ["/font.woff2", "PretendardVariable.woff2"],
+  ["/font-license", "Pretendard-LICENSE.txt"],
+]);
+const types = {
+  html: "text/html; charset=utf-8",
+  css: "text/css",
+  js: "text/javascript",
+  woff2: "font/woff2",
+  txt: "text/plain",
+  png: "image/png",
+  gif: "image/gif",
+};
+const names = {
+  아이뮨랩: "eyemyunlab",
+  루마큐라: "eyemyunlab",
+  키르메스: "kirmes",
+  루메네르: "lumenere",
+  업베이스: "upbase",
+  순본담: "sunbondam",
+  핀나이트랩: "finnightlab",
+  백년뒤앤: "baeknyeon",
+  누브릭: "nubrick",
+};
+function photo(p) {
+  for (const ext of ["png", "gif"]) {
+    const path = join(__dirname, "photos", p.code + "." + ext);
+    if (existsSync(path)) return path;
+  }
+  const brand = Object.keys(names).find((x) => p.name.includes(x));
+  if (brand) return join(root, "logos", names[brand] + ".png");
+}
+function createApp(env = process.env) {
+  const production = env.NODE_ENV === "production" || !!env.RAILWAY_PROJECT_ID;
+  const port = Number(env.PORT || 3480);
+  const origin = env.APP_ORIGIN || (!production ? "http://127.0.0.1:" + port : "");
+  if (!env.ADMIN_USER?.trim() || !env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length < 16)
+    throw Error("ADMIN_USER 및 16자 이상 ADMIN_PASSWORD가 필요합니다.");
+  if (
+    !origin ||
+    new URL(origin).origin !== origin ||
+    (production && (!origin.startsWith("https://") || !env.PRIVATE_DIR))
+  )
+    throw Error("운영 시 HTTPS APP_ORIGIN과 PRIVATE_DIR가 필요합니다.");
+  const dir = resolve(env.PRIVATE_DIR || join(__dirname, "private"));
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const db = new DatabaseSync(join(dir, "settings.sqlite"));
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS config (id INTEGER PRIMARY KEY, rev INTEGER NOT NULL, body TEXT NOT NULL)",
+  );
+  const seed = read(join(root, "suppliers.json"));
+  db.prepare("INSERT OR IGNORE INTO config VALUES(1,0,?)").run(JSON.stringify({ ...seed, policies: {} }));
+  const config = () => {
+    const rec = db.prepare("SELECT * FROM config WHERE id=1").get();
+    return { ...JSON.parse(rec.body), rev: rec.rev };
+  };
+  const salt = randomBytes(32),
+    key = scryptSync(env.ADMIN_PASSWORD, salt, 64);
+  const sessions = new Map(),
+    attempts = new Map();
+  const cookie = (id, age) =>
+    "hy_session=" +
+    id +
+    "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" +
+    age +
+    (origin.startsWith("https:") ? "; Secure" : "");
+  const snapshot = () =>
+    read(existsSync(join(dir, "data.json")) ? join(dir, "data.json") : join(root, "data.json"));
+  const ingredients = () => read(join(root, "ingredients.json"));
+  function save(input) {
+    const c = config();
+    if (input.rev !== c.rev) return false;
+    if (input.type === "supplier") {
+      const s = {
+        name: field(input.name),
+        phone: field(input.phone),
+        email: field(input.email, 254),
+        lead: integer(input.lead, 365, 1),
+        moq: integer(input.moq, 1e8, 1),
+      };
+      check(s.name && (!s.email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email)));
+      if (input.id) {
+        const old = c.suppliers.find((x) => x.id === input.id);
+        check(old);
+        Object.assign(old, s);
+      } else c.suppliers.push({ id: randomUUID(), ...s });
+    } else if (input.type === "product") {
+      check(snapshot().products.some((p) => p.code === input.code));
+      check(input.supplierId === null || c.suppliers.some((s) => s.id === input.supplierId));
+      c.products[input.code] = {
+        ...c.products[input.code],
+        supplierId: input.supplierId,
+        cost: input.cost === null ? null : integer(input.cost, 1e9, 1),
+        weeks: input.weeks === null ? null : integer(input.weeks, 52, 1),
+        safety: input.safety === null ? null : integer(input.safety),
+        moq: input.moq === null ? null : integer(input.moq, 1e8, 1),
+      };
+    } else if (input.type === "policy") {
+      check(["배송", "교환", "반품", "섭취법", "결제", "환불", "클레임", "기타"].includes(input.kind));
+      c.policies[input.kind] = field(input.body, 3000);
+    } else if (input.type === "settings") {
+      c.settings = { ...c.settings, weeks: integer(input.weeks, 52, 1), lead: integer(input.lead, 365, 1) };
+    } else check(false);
+    c.updatedAt = new Date().toISOString();
+    return (
+      db.prepare("UPDATE config SET rev=rev+1,body=? WHERE id=1 AND rev=?").run(JSON.stringify(c), c.rev)
+        .changes === 1
+    );
+  }
+  const server = createServer(async (req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader(
+      "Content-Security-Policy",
+      "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'",
+    );
+    if (production) res.setHeader("Strict-Transport-Security", "max-age=31536000");
+    const json = (code, payload) => {
+      res.writeHead(code, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify(payload));
+    };
+    const file = (path) => {
+      const b = readFileSync(path);
+      res.writeHead(200, { "Content-Type": types[path.split(".").pop()] });
+      res.end(b);
+    };
+    const path = req.url,
+      post = req.method === "POST";
+    try {
+      if (!post && req.method !== "GET") return json(405, {});
+      if (!post && path === "/health") return json(200, { ok: true });
+      if (!post && assets.has(path)) return file(join(__dirname, "public", assets.get(path)));
+      if (post && (req.headers.origin !== origin || req.headers["content-type"] !== "application/json"))
+        return json(403, {});
+      const now = Date.now();
+      for (const cache of [sessions, attempts]) for (const [k, v] of cache) if (v.exp <= now) cache.delete(k);
+      const sid = req.headers.cookie?.match(/(?:^|;\s*)hy_session=([a-f0-9]{64})(?:;|$)/)?.[1];
+      const login = post && path === "/api/login";
+      if (!login && !sessions.has(sid)) return json(401, {});
+      let body = {};
+      if (post) {
+        let data = "";
+        req.setEncoding("utf8");
+        for await (const chunk of req) {
+          data += chunk;
+          if (data.length > 16384) return json(413, {});
+        }
+        try {
+          body = JSON.parse(data);
+          check(body && typeof body === "object");
+        } catch {
+          return json(400, {});
+        }
+      }
+      if (login) {
+        const ip = req.socket.remoteAddress;
+        const limit = attempts.get(ip) || { count: 0, exp: now + 60000 };
+        if (++limit.count > 8) return json(429, {});
+        attempts.set(ip, limit);
+        const test = await promisify(scrypt)(String(body.password || ""), salt, 64);
+        if (!timingSafeEqual(test, key) || body.user !== env.ADMIN_USER) return json(401, {});
+        attempts.delete(ip);
+        sessions.delete(sid);
+        const id = randomBytes(32).toString("hex");
+        sessions.set(id, { exp: now + 8 * 3600000 });
+        res.setHeader("Set-Cookie", cookie(id, 28800));
+        return json(200, { ok: true });
+      }
+      if (post && path === "/api/logout") {
+        sessions.delete(sid);
+        res.setHeader("Set-Cookie", cookie("", 0));
+        return json(200, {});
+      }
+      if (post && path === "/api/config") {
+        let saved;
+        try {
+          saved = save(body);
+        } catch (e) {
+          if (e.message === "입력 형식 오류") return json(400, {});
+          throw e;
+        }
+        return json(saved ? 200 : 409, {});
+      }
+      if (post && path === "/api/order") {
+        const list = feeds(dir).orders;
+        return json(200, {
+          linked: list !== null,
+          results:
+            list?.filter(
+              (o) => o.order && o.order === body.order && (!body.channel || o.channel === body.channel),
+            ) ?? [],
+        });
+      }
+      if (!post && path === "/api/dashboard") {
+        const store = config(),
+          { tickets, orders, inbound, receiptsLinked } = feeds(dir);
+        const inv = inventory(snapshot(), store, inbound);
+        for (const r of inv.rows) r.photo = !!photo(r);
+        const ing = ingredients();
+        return json(200, {
+          ...inv,
+          store,
+          today: kst(),
+          user: env.ADMIN_USER,
+          stale: Date.now() - Date.parse(inv.updatedAt.replace(" ", "T") + "+09:00") > 36 * 3600000,
+          ingredients: ing.items,
+          ingredientDate: ing.updatedAt,
+          tickets,
+          inbound,
+          receiptsLinked,
+          ordersLinked: orders !== null,
+          ezConfigured: ["EZ_DOMAIN", "EZ_ID", "EZ_PW"].every((k) => !!env[k]),
+        });
+      }
+      const code = path.match(/^\/photo\/([a-zA-Z0-9_-]+)$/)?.[1];
+      if (!post && code) {
+        const p = snapshot().products.find((x) => x.code === code);
+        if (p && photo(p)) return file(photo(p));
+      }
+      return json(404, {});
+    } catch {
+      json(500, { error: "데이터 또는 저장소 상태를 확인해 주세요." });
+    }
+  });
+  server.on("close", () => db.close());
+  return server;
+}
+if (require.main === module) {
+  const prod = process.env.NODE_ENV === "production" || !!process.env.RAILWAY_PROJECT_ID;
+  createApp().listen(+(process.env.PORT || 3480), prod ? "::" : "127.0.0.1");
+}
+module.exports = { createApp };

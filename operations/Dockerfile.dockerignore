@@ -1,0 +1,14 @@
+**
+!data.json
+!ingredients.json
+!suppliers.json
+!logos/
+!logos/*.png
+!operations/
+!operations/package.json
+!operations/server.js
+!operations/domain.js
+!operations/public/
+!operations/public/**
+!operations/photos/
+!operations/photos/**

@@ -1,0 +1,167 @@
+"use strict";
+const { readFileSync, existsSync } = require("node:fs");
+const { join } = require("node:path");
+const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+const dateAt = (day, days) =>
+  new Date(Date.parse(day.slice(0, 10)) + days * 86400000).toISOString().slice(0, 10);
+const kst = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+const statuses = ["품절", "발주 필요", "주의", "충분", "판매없음"];
+function check(v) {
+  if (!v) throw new Error("입력 형식 오류");
+}
+function integer(x, max = 1e9, min = 0) {
+  check(Number.isSafeInteger(x) && x >= min && x <= max);
+  return x;
+}
+function field(x, max = 100) {
+  check(typeof x === "string" && x.length <= max);
+  return x.trim();
+}
+function read(file) {
+  return JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+}
+function validate(snapshot) {
+  const { products, updatedAt } = snapshot;
+  check(
+    /^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(updatedAt) &&
+      Number.isFinite(Date.parse(updatedAt.replace(" ", "T") + "+09:00")),
+  );
+  check(
+    Array.isArray(products) &&
+      products.length &&
+      new Set(products.map((p) => p.code)).size === products.length,
+  );
+  for (const p of products) {
+    check(/^[a-zA-Z0-9_-]{1,64}$/.test(p.code) && field(p.name, 300));
+    integer(p.stock, 1e9, -1e9);
+    integer(p.backlog);
+    check(Array.isArray(p.daily) && p.daily.length === 14);
+    p.daily.forEach((x) => integer(x));
+  }
+  return snapshot;
+}
+// Only expose allowlisted operational fields, never raw channel payloads.
+function feeds(dir) {
+  const optional = (name) => {
+    const path = join(dir, name + ".json");
+    if (!existsSync(path)) return null;
+    const data = read(path);
+    check(Array.isArray(data));
+    return data;
+  };
+  const tickets =
+    optional("inbox")?.map((t) => {
+      const channel = field(t.channel),
+        id = field(t.id);
+      check(channel && id && field(t.kind) && field(t.text, 4000));
+      return { channel, id, kind: t.kind, text: t.text, order: field(t.order ?? ""), at: field(t.at) };
+    }) ?? null;
+  const orders =
+    optional("orders")?.map((o) => ({
+      channel: field(o.channel),
+      order: field(o.order),
+      carrier: field(o.carrier ?? ""),
+      tracking: field(o.tracking ?? ""),
+      state: field(o.state),
+    })) ?? null;
+  const purchases = optional("purchases"),
+    receipts = optional("receipts");
+  const unique = (rows, key) => check(new Set(rows.map(key)).size === rows.length);
+  if (tickets) unique(tickets, (t) => JSON.stringify([t.channel, t.id]));
+  if (orders) unique(orders, (o) => JSON.stringify([o.channel, o.order]));
+  if (receipts) {
+    unique(receipts, (r) => field(r.id));
+    for (const r of receipts) check(r.id && field(r.po) && field(r.code) && integer(r.qty, 1e9, 1));
+  }
+  if (purchases) unique(purchases, (p) => JSON.stringify([p.po, p.code]));
+  const inbound =
+    purchases?.map((p) => {
+      check(field(p.po) && field(p.code) && /^\d{4}-\d\d-\d\d$/.test(p.due));
+      const qty = integer(p.qty, 1e9, 1);
+      const received = receipts
+        ? sum(receipts.filter((r) => r.po === p.po && r.code === p.code).map((r) => r.qty))
+        : null;
+      return { po: p.po, code: p.code, due: p.due, qty, received };
+    }) ?? null;
+  return { tickets, orders, inbound, receiptsLinked: receipts !== null };
+}
+function inventory(snapshot, store, inbound, day = kst()) {
+  validate(snapshot);
+  const { products, updatedAt } = snapshot;
+  const rows = products
+    .map((p) => {
+      const c = store.products[p.code] || {};
+      const supplier = store.suppliers.find((s) => s.id === c.supplierId);
+      const weeks = integer(+(c.weeks ?? store.settings.weeks), 52, 1);
+      const lead = integer(+(supplier?.lead || store.settings.lead), 365, 1);
+      const sales = sum(p.daily.slice(-7)),
+        avg = sales / 7,
+        available = p.stock - p.backlog;
+      const target = Math.ceil(sales * weeks);
+      const safety = integer(+(c.safety ?? Math.ceil(avg * lead)));
+      const low = available < safety;
+      const days =
+        !sales && !p.backlog ? null : available <= 0 ? 0 : sales ? Math.floor((available * 7) / sales) : null;
+      const status =
+        !sales && !p.backlog
+          ? "판매없음"
+          : available <= 0
+            ? "품절"
+            : available <= target
+              ? "발주 필요"
+              : available <= target + sales * 3
+                ? "주의"
+                : "충분";
+      const due = dateAt(day, lead);
+      const incoming = sum(
+        (inbound ?? [])
+          .filter((i) => i.code === p.code && i.received !== null && i.due >= day && i.due <= due)
+          .map((i) => Math.max(0, i.qty - i.received)),
+      );
+      const gap = Math.max(0, Math.max(safety, target) - available - incoming);
+      const moq = integer(+(c.moq || supplier?.moq || 1), 1e8, 1);
+      const qty = gap > 0 && (status !== "판매없음" || low) ? Math.max(gap, moq) : 0;
+      return {
+        ...p,
+        sales,
+        available,
+        days,
+        status,
+        safety,
+        low,
+        lead,
+        weeks,
+        target,
+        qty,
+        incoming,
+        moq,
+        supplierId: supplier?.id ?? null,
+        cost: +c.cost > 0 ? integer(+c.cost) : null,
+        out: days === null ? null : dateAt(updatedAt, days),
+        due,
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(b.low) - Number(a.low) ||
+        statuses.indexOf(a.status) - statuses.indexOf(b.status) ||
+        (a.days ?? Infinity) - (b.days ?? Infinity) ||
+        a.name.localeCompare(b.name, "ko"),
+    );
+  const groups = new Map();
+  for (const r of rows.filter((x) => x.qty > 0)) {
+    const id = r.supplierId;
+    if (!groups.has(id))
+      groups.set(id, { supplierId: id, lines: [], due: id ? r.due : null, total: id ? 0 : null });
+    const group = groups.get(id);
+    group.lines.push(r.code);
+    group.total = group.total === null || !r.cost ? null : group.total + r.qty * r.cost;
+  }
+  return {
+    updatedAt,
+    rows,
+    drafts: [...groups.values()],
+    daily: products[0].daily.map((_, i) => sum(products.map((p) => p.daily[i]))),
+  };
+}
+module.exports = { read, integer, field, check, validate, feeds, inventory, kst };
