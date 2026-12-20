@@ -939,3 +939,68 @@ dialog .primary,
     gap: 6px;
   }
 }
+
+.accountlist {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr));
+  gap: 10px;
+}
+.account,
+.sitecard,
+.warehouse {
+  padding: 16px;
+  background: #fafafd;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  min-width: 0;
+}
+.account,
+.warehouse,
+.actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.account > div,
+.warehouse > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.account small {
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+}
+.sitecard .pair {
+  padding: 9px 0;
+}
+.sitecard .heading small {
+  margin: 0;
+}
+.panel p .ic {
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
+}
+.actions {
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.mailbody {
+  white-space: pre-line;
+  line-height: 1.8;
+}
+@media (max-width: 680px) {
+  .panel > .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .warehouse {
+    padding: 12px;
+  }
+  .accountlist {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .slot {
+    font-size: 12px;
+  }
+}

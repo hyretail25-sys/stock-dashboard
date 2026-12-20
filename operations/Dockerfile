@@ -1,12 +1,24 @@
-# Build with the repository root as context, from a private source only.
-FROM node:24-bookworm-slim
+# Private repository root context. No web build step reads runtime credentials.
+FROM node:24-bookworm-slim AS base
 WORKDIR /srv
+COPY operations/package*.json ./operations/
+RUN npm ci --prefix operations --omit=dev --no-fund --no-audit
+COPY operations/domain.js operations/connections.js operations/stock.js ./operations/
+RUN mkdir /srv/private && chown node:node /srv/private
 ENV NODE_ENV=production PRIVATE_DIR=/srv/private
+
+FROM base AS collector
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
+RUN operations/node_modules/.bin/playwright install --with-deps chromium
+COPY operations/collect.js operations/reader.js ./operations/
+USER node
+CMD ["node","operations/collect.js"]
+
+FROM base AS web
 COPY data.json ingredients.json suppliers.json ./
 COPY logos/ ./logos/
-COPY operations/package.json operations/domain.js operations/server.js ./operations/
+COPY operations/server.js operations/documents.js operations/workflow.js operations/NanumGothic* ./operations/
 COPY operations/public/ ./operations/public/
 COPY operations/photos/ ./operations/photos/
-RUN mkdir /srv/private && chown node:node /srv/private
 USER node
 CMD ["node","operations/server.js"]

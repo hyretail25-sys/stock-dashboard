@@ -43,14 +43,12 @@ test("short series or duplicate codes are rejected", () => {
   assert.throws(() => inventory({ ...snapshot, products: [{ ...p, daily: [] }] }, seed, null));
 });
 test("shortage, MOQ, manual safety, no sales and partial receipts", () => {
-  const products = snapshot.products
-    .slice(0, 3)
-    .map((p, i) => ({
-      ...p,
-      stock: [10, 1, 0][i],
-      backlog: i === 0 ? 2 : 0,
-      daily: Array(14).fill(i === 0 ? 2 : 0),
-    }));
+  const products = snapshot.products.slice(0, 3).map((p, i) => ({
+    ...p,
+    stock: [10, 1, 0][i],
+    backlog: i === 0 ? 2 : 0,
+    daily: Array(14).fill(i === 0 ? 2 : 0),
+  }));
   const [a, b, c] = products.map((p) => p.code);
   const store = {
     settings: { weeks: 2, lead: 7 },
@@ -160,18 +158,17 @@ test("auth, same-origin, no file serving, session revocation, optimistic writes"
   assert.equal((await request("/api/dashboard")).status, 401);
 });
 
-test("private collector does not regress or replace good data with partial grid", (t) => {
-  const { promote, collect } = require("../collect");
-  assert.throws(() => collect({}));
+test("collector rejects a regressed or incomplete snapshot within each site", (t) => {
+  const { promote } = require("../collect");
   const dir = temporary(t),
-    file = join(dir, "stage.json");
-  const next = { ...snapshot, updatedAt: "2099-01-01 00:00" };
-  writeFileSync(file, JSON.stringify({ ...next, products: next.products.slice(1) }));
-  assert.throws(() => promote(file, dir));
-  writeFileSync(file, JSON.stringify(next));
-  assert.equal(promote(file, dir), snapshot.products.length);
-  writeFileSync(file, JSON.stringify(snapshot));
-  assert.throws(() => promote(file, dir));
-  assert.equal(read(join(dir, "data.json")).updatedAt, next.updatedAt);
+    site = "dnslogis",
+    next = { ...snapshot, site };
+  assert.equal(promote(next, dir, site), snapshot.products.length);
+  assert.throws(() =>
+    promote({ ...next, updatedAt: "2099-01-01 00:00", products: next.products.slice(1) }, dir, site),
+  );
+  assert.throws(() => promote({ ...next, updatedAt: "2000-01-01 00:00" }, dir, site));
+  assert.throws(() => promote(next, dir, "herelogis"));
+  assert.deepEqual(read(join(dir, "stock-dnslogis.json")), next);
   assert.deepEqual(read(join(root, "data.json")), snapshot);
 });

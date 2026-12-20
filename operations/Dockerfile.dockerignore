@@ -5,9 +5,9 @@
 !logos/
 !logos/*.png
 !operations/
-!operations/package.json
-!operations/server.js
-!operations/domain.js
+!operations/package*.json
+!operations/*.js
+!operations/NanumGothic*
 !operations/public/
 !operations/public/**
 !operations/photos/

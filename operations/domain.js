@@ -1,6 +1,7 @@
 "use strict";
 const { readFileSync, existsSync } = require("node:fs");
 const { join } = require("node:path");
+const { warehouses, connectedIds } = require("./connections");
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 const dateAt = (day, days) =>
   new Date(Date.parse(day.slice(0, 10)) + days * 86400000).toISOString().slice(0, 10);
@@ -32,7 +33,7 @@ function validate(snapshot) {
       new Set(products.map((p) => p.code)).size === products.length,
   );
   for (const p of products) {
-    check(/^[a-zA-Z0-9_-]{1,64}$/.test(p.code) && field(p.name, 300));
+    check(/^[a-zA-Z0-9_-]{1,96}$/.test(p.code) && field(p.name, 300));
     integer(p.stock, 1e9, -1e9);
     integer(p.backlog);
     check(Array.isArray(p.daily) && p.daily.length === 14);
@@ -49,15 +50,34 @@ function feeds(dir) {
     check(Array.isArray(data));
     return data;
   };
+
+  function source(obj) {
+    const site = field(obj.site ?? ""),
+      account = field(obj.account ?? "");
+    check((!site || warehouses.includes(site)) && (!account || connectedIds.has(account)));
+    return { site, account };
+  }
   const tickets =
     optional("inbox")?.map((t) => {
       const channel = field(t.channel),
         id = field(t.id);
       check(channel && id && field(t.kind) && field(t.text, 4000));
-      return { channel, id, kind: t.kind, text: t.text, order: field(t.order ?? ""), at: field(t.at) };
+      const orderAccount = field(t.orderAccount ?? t.account ?? "");
+      check(!orderAccount || connectedIds.has(orderAccount));
+      return {
+        ...source(t),
+        orderAccount,
+        channel,
+        id,
+        kind: t.kind,
+        text: t.text,
+        order: field(t.order ?? ""),
+        at: field(t.at),
+      };
     }) ?? null;
   const orders =
     optional("orders")?.map((o) => ({
+      ...source(o),
       channel: field(o.channel),
       order: field(o.order),
       carrier: field(o.carrier ?? ""),
@@ -67,21 +87,25 @@ function feeds(dir) {
   const purchases = optional("purchases"),
     receipts = optional("receipts");
   const unique = (rows, key) => check(new Set(rows.map(key)).size === rows.length);
-  if (tickets) unique(tickets, (t) => JSON.stringify([t.channel, t.id]));
-  if (orders) unique(orders, (o) => JSON.stringify([o.channel, o.order]));
+  if (tickets) unique(tickets, (t) => JSON.stringify([t.account || t.channel, t.id]));
+  if (orders) unique(orders, (o) => JSON.stringify([o.site, o.account || o.channel, o.order, o.tracking]));
   if (receipts) {
-    unique(receipts, (r) => field(r.id));
+    unique(receipts, (r) => JSON.stringify([source(r).site, field(r.id)]));
     for (const r of receipts) check(r.id && field(r.po) && field(r.code) && integer(r.qty, 1e9, 1));
   }
-  if (purchases) unique(purchases, (p) => JSON.stringify([p.po, p.code]));
+  if (purchases) unique(purchases, (p) => JSON.stringify([source(p).site, p.po, p.code]));
   const inbound =
     purchases?.map((p) => {
       check(field(p.po) && field(p.code) && /^\d{4}-\d\d-\d\d$/.test(p.due));
       const qty = integer(p.qty, 1e9, 1);
       const received = receipts
-        ? sum(receipts.filter((r) => r.po === p.po && r.code === p.code).map((r) => r.qty))
+        ? sum(
+            receipts
+              .filter((r) => (r.site ?? "") === (p.site ?? "") && r.po === p.po && r.code === p.code)
+              .map((r) => r.qty),
+          )
         : null;
-      return { po: p.po, code: p.code, due: p.due, qty, received };
+      return { site: source(p).site, po: p.po, code: p.code, due: p.due, qty, received };
     }) ?? null;
   return { tickets, orders, inbound, receiptsLinked: receipts !== null };
 }
@@ -115,7 +139,14 @@ function inventory(snapshot, store, inbound, day = kst()) {
       const due = dateAt(day, lead);
       const incoming = sum(
         (inbound ?? [])
-          .filter((i) => i.code === p.code && i.received !== null && i.due >= day && i.due <= due)
+          .filter(
+            (i) =>
+              i.code === p.code &&
+              (p.parts ? p.parts.some((part) => part.site === i.site) : !i.site) &&
+              i.received !== null &&
+              i.due >= day &&
+              i.due <= due,
+          )
           .map((i) => Math.max(0, i.qty - i.received)),
       );
       const gap = Math.max(0, Math.max(safety, target) - available - incoming);
@@ -137,7 +168,7 @@ function inventory(snapshot, store, inbound, day = kst()) {
         moq,
         supplierId: supplier?.id ?? null,
         cost: +c.cost > 0 ? integer(+c.cost) : null,
-        out: days === null ? null : dateAt(updatedAt, days),
+        out: days === null ? null : dateAt(p.asOf || updatedAt, days),
         due,
       };
     })

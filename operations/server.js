@@ -6,6 +6,10 @@ const { promisify } = require("node:util");
 const { join, resolve } = require("node:path");
 const { existsSync, mkdirSync, readFileSync } = require("node:fs");
 const { read, integer, field, check, feeds, inventory, kst } = require("./domain");
+const { registry } = require("./connections");
+const { loadStock } = require("./stock");
+const { purchase, ticketDraft, reviewQueue, kinds, aiDraft } = require("./workflow");
+const { types: documentTypes, build } = require("./documents");
 const root = resolve(__dirname, "..");
 const assets = new Map([
   ["/", "index.html"],
@@ -42,7 +46,22 @@ function photo(p) {
   const brand = Object.keys(names).find((x) => p.name.includes(x));
   if (brand) return join(root, "logos", names[brand] + ".png");
 }
-function createApp(env = process.env) {
+function privateModel(env) {
+  if (!env.CONNECT_REPLY_AI) return undefined;
+  const auth = env.CONNECT_REPLY_AI;
+  return async (input) => {
+    const response = await fetch("http://reply-ai.railway.internal:8080/draft", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + auth },
+      body: JSON.stringify(input),
+      signal: AbortSignal.timeout(15000),
+      redirect: "error",
+    });
+    if (!response.ok) throw Error("초안 생성 실패");
+    return (await response.json()).message;
+  };
+}
+function createApp(env = process.env, adapters = { model: privateModel(env) }) {
   const production = env.NODE_ENV === "production" || !!env.RAILWAY_PROJECT_ID;
   const port = Number(env.PORT || 3480);
   const origin = env.APP_ORIGIN || (!production ? "http://127.0.0.1:" + port : "");
@@ -76,8 +95,8 @@ function createApp(env = process.env) {
     "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" +
     age +
     (origin.startsWith("https:") ? "; Secure" : "");
-  const snapshot = () =>
-    read(existsSync(join(dir, "data.json")) ? join(dir, "data.json") : join(root, "data.json"));
+  const queue = reviewQueue(db);
+  const snapshot = () => loadStock(dir, root);
   const ingredients = () => read(join(root, "ingredients.json"));
   function save(input) {
     const c = config();
@@ -108,7 +127,7 @@ function createApp(env = process.env) {
         moq: input.moq === null ? null : integer(input.moq, 1e8, 1),
       };
     } else if (input.type === "policy") {
-      check(["배송", "교환", "반품", "섭취법", "결제", "환불", "클레임", "기타"].includes(input.kind));
+      check(kinds.includes(input.kind));
       c.policies[input.kind] = field(input.body, 3000);
     } else if (input.type === "settings") {
       c.settings = { ...c.settings, weeks: integer(input.weeks, 52, 1), lead: integer(input.lead, 365, 1) };
@@ -195,6 +214,49 @@ function createApp(env = process.env) {
         }
         return json(saved ? 200 : 409, {});
       }
+      if (post && ["/api/reply", "/api/review", "/api/ai"].includes(path)) {
+        const { tickets, orders } = feeds(dir),
+          store = config();
+        const t = tickets?.find(
+          (x) => x.id === body.id && x.channel === body.channel && x.account === body.account,
+        );
+        if (!t) return json(409, {});
+        const key = [t.account || t.channel, t.id];
+        const draft = ticketDraft(t, orders, store.policies);
+        if (path === "/api/reply")
+          return json(200, {
+            ...draft,
+            saved: queue.get("cs", key, draft),
+            canAI: !!adapters.model && kinds.includes(t.kind) && !!store.policies[t.kind],
+          });
+        if (body.revision !== draft.revision) return json(409, {});
+        if (path === "/api/ai") {
+          if (!adapters.model) return json(403, {});
+          return json(200, { message: await aiDraft(t, draft, store.policies, adapters.model) });
+        }
+        return json(200, queue.enqueue("cs", key, draft, body));
+      }
+      if (post && ["/api/purchase", "/api/purchase-review", "/api/document"].includes(path)) {
+        const store = config(),
+          stock = snapshot(),
+          inv = inventory(stock, store, feeds(dir).inbound);
+        const draft = purchase(inv, store, body.supplierId);
+        const key = body.supplierId;
+        if (path === "/api/purchase") return json(200, { ...draft, saved: !!queue.get("po", key, draft) });
+        if (body.revision !== draft.revision) return json(409, {});
+        if (path === "/api/purchase-review")
+          return json(
+            200,
+            queue.enqueue("po", key, draft, { revision: body.revision, message: draft.message }),
+          );
+        if (!["pdf", "xlsx", "eml"].includes(body.format)) return json(400, {});
+        const buf = await build(draft, body.format);
+        res.writeHead(200, {
+          "Content-Type": documentTypes[body.format],
+          "Content-Disposition": "attachment; filename=purchase-draft." + body.format,
+        });
+        return res.end(buf);
+      }
       if (post && path === "/api/order") {
         const list = feeds(dir).orders;
         return json(200, {
@@ -208,7 +270,19 @@ function createApp(env = process.env) {
       if (!post && path === "/api/dashboard") {
         const store = config(),
           { tickets, orders, inbound, receiptsLinked } = feeds(dir);
-        const inv = inventory(snapshot(), store, inbound);
+        const stock = snapshot(),
+          inv = inventory(stock, store, inbound);
+        const sources = stock.sources;
+        for (const g of inv.drafts) {
+          if (g.supplierId && g.total > 0 && Number.isSafeInteger(g.total)) {
+            g.queued = !!queue.get("po", g.supplierId, purchase(inv, store, g.supplierId));
+          }
+        }
+        const displayTickets =
+          tickets?.map((t) => ({
+            ...t,
+            queued: !!queue.get("cs", [t.account || t.channel, t.id], ticketDraft(t, orders, store.policies)),
+          })) ?? null;
         for (const r of inv.rows) r.photo = !!photo(r);
         const ing = ingredients();
         return json(200, {
@@ -219,11 +293,17 @@ function createApp(env = process.env) {
           stale: Date.now() - Date.parse(inv.updatedAt.replace(" ", "T") + "+09:00") > 36 * 3600000,
           ingredients: ing.items,
           ingredientDate: ing.updatedAt,
-          tickets,
+          tickets: displayTickets,
           inbound,
           receiptsLinked,
           ordersLinked: orders !== null,
-          ezConfigured: ["EZ_DOMAIN", "EZ_ID", "EZ_PW"].every((k) => !!env[k]),
+          connections: registry(env),
+          sources,
+          legacy: stock.legacy,
+          complete: stock.complete,
+          aligned: stock.aligned,
+          unmapped: stock.unmapped || 0,
+          aiAvailable: !!adapters.model,
         });
       }
       const code = path.match(/^\/photo\/([a-zA-Z0-9_-]+)$/)?.[1];
@@ -232,7 +312,8 @@ function createApp(env = process.env) {
         if (p && photo(p)) return file(photo(p));
       }
       return json(404, {});
-    } catch {
+    } catch (e) {
+      if (e.message === "입력 형식 오류") return json(400, {});
       json(500, { error: "데이터 또는 저장소 상태를 확인해 주세요." });
     }
   });

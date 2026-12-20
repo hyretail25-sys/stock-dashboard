@@ -1,6 +1,16 @@
 {
   "name": "hanyang-operations",
   "private": true,
-  "engines": { "node": ">=24" },
-  "scripts": { "start": "node server.js", "test": "node --test test/*.test.js" }
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "pdfkit": "0.21.0",
+    "playwright": "1.66.1",
+    "write-excel-file": "4.1.21"
+  }
 }

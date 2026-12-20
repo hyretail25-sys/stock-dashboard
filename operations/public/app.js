@@ -36,8 +36,8 @@ const pages = {
   stock: "재고 현황",
   settings: "연동·설정",
 };
-const kinds = ["배송", "교환", "반품", "섭취법", "결제", "환불", "클레임", "기타"];
-const channels = ["카페24", "스마트스토어", "쿠팡"];
+const kinds = ["배송", "송장", "파손", "교환", "반품", "섭취법", "결제", "환불", "클레임", "기타"];
+const channels = ["채널톡", "카페24", "스마트스토어", "쿠팡"];
 let d,
   filter = "전체",
   query = "",
@@ -62,12 +62,14 @@ const photo = (r) =>
     ? `<img class="photo" loading="lazy" src="/photo/${esc(r.code)}" alt="">`
     : `<span class="photo">${esc(r.name[0])}</span>`;
 const title = (r, sub) =>
-  `<div class="product">${photo(r)}<div><b>${esc(r.name)}</b><small>${esc(sub ?? r.code)}</small></div></div>`;
+  `<div class="product">${photo(r)}<div><b>${esc(r.name)}</b><small>${esc(sub ?? (r.parts?.map((x) => siteName(x.site) + " " + x.localCode).join(" · ") || r.code))}</small></div></div>`;
 const empty = (i, h, s) => `<div class="empty"><i>${icon(i)}</i><h3>${h}</h3><p>${s}</p></div>`;
 const alertText = () =>
-  d.stale
-    ? `<div class="banner">${icon("clock")} 수집 후 36시간이 지났습니다. 수량과 소진일은 ${esc(d.updatedAt)} 기준입니다.</div>`
-    : "";
+  !d.legacy && !d.complete
+    ? `<div class="banner">${icon("alert")} 물류사 자료가 불완전합니다. 발주 전 물류사별 수집 시각과 품목을 확인하세요.</div>`
+    : d.stale
+      ? `<div class="banner">${icon("clock")} 수집 후 36시간이 지났습니다. 수량과 소진일은 ${esc(d.updatedAt)} 기준입니다.</div>`
+      : "";
 function notice(s) {
   clearTimeout(timer);
   $("#notice").textContent = s;
@@ -130,6 +132,8 @@ function ring(r) {
 }
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 function chart() {
+  if (!d.aligned)
+    return `<section class="panel">${empty("clock", "판매 합산 보류", "두 물류사의 수집일이 일치해야 합니다.")}</section>`;
   const prev = d.daily.slice(0, 7),
     now = d.daily.slice(7);
   const max = Math.max(1, ...d.daily),
@@ -225,10 +229,13 @@ function home() {
   <section class="panel"><div class="heading"><h2>확인할 일 <em>${tasks.length}</em></h2></div>${tasks.map(([p, h, s, l, t]) => `<a href="#${p}" class="task" ${p === "stock" ? 'data-watch="1"' : ""}><i class="${t}">${icon(p)}</i><b>${h}</b><span>${esc(s)}</span>${chip(l, t)}${icon("chev")}</a>`).join("")}</section>`;
 }
 function stock() {
-  return `<section class="panel"><div class="heading"><h2>상품별 재고 <em>${d.rows.length}</em></h2><label class="search">${icon("search")}<input id="query" aria-label="상품 검색" placeholder="상품명 또는 코드" value="${esc(query)}"></label></div>
+  return (
+    sources() +
+    `<section class="panel"><div class="heading"><h2>상품별 재고 <em>${d.rows.length}</em></h2><label class="search">${icon("search")}<input id="query" aria-label="상품 검색" placeholder="상품명 또는 코드" value="${esc(query)}"></label></div>
     <div class="filters">${["전체", "안전재고 미달", "품절", "발주 필요", "주의", "충분", "판매없음"].map((t) => btn(t, "filter:" + t, filter === t ? "selected" : "")).join("")}</div>
     <div class="scroll"><table><thead><tr>${["상품명", "상태", "정상 / 접수", "가용", "7일 판매", "안전 / 적정", "예상 소진", "권장 발주"].map((h) => "<th>" + h + "</th>").join("")}</tr></thead><tbody id="rows">${stockRows()}</tbody></table></div>
-    <p>가용 = 정상재고 − 접수 · 안전재고는 별도 설정이 없으면 리드타임 동안의 예상 판매량입니다. 판매없음에는 재고 0개 품목도 포함됩니다.</p></section>`;
+    <p>가용 = 정상재고 − 접수 · 안전재고는 별도 설정이 없으면 리드타임 동안의 예상 판매량입니다. 판매없음에는 재고 0개 품목도 포함됩니다.</p></section>`
+  );
 }
 function stockRows() {
   return (
@@ -248,13 +255,13 @@ function stockRows() {
   );
 }
 function po() {
-  return `<section class="panel"><div class="heading"><h2>자동 발주 초안 <em>${d.drafts.filter((g) => g.supplierId).length}</em></h2>${go("settings", "공급사 설정")}</div>
+  return `<section class="panel"><div class="heading"><h2>바디메디 발주 소통 메일</h2>${chip("네이버 메일 · 미발송", "violet")}</div><p>공급사와 단가가 지정된 초안에서 PDF · 엑셀 발주서와 첨부 메일을 만듭니다.</p></section><section class="panel"><div class="heading"><h2>자동 발주 초안 <em>${d.drafts.filter((g) => g.supplierId).length}</em></h2>${go("settings", "공급사 설정")}</div>
     ${
       d.drafts
         .map(
           (
             g,
-          ) => `<div class="group"><div class="heading"><h3>${esc(supplier(g.supplierId)?.name || "공급사 미지정")}</h3>${chip(g.total === null ? "정보 필요" : "검토 대기", g.total === null ? "amber" : "violet")}</div>
+          ) => `<div class="group"><div class="heading"><h3>${esc(supplier(g.supplierId)?.name || "공급사 미지정")}</h3>${chip(g.total === null ? "정보 필요" : g.queued ? "승인 요청됨" : "초안", g.total === null ? "amber" : "violet")}</div>
       ${g.lines
         .map((code) => {
           const r = row(code);
@@ -265,7 +272,7 @@ function po() {
           );
         })
         .join("")}
-      <p>오늘 발주 시 예상 납기 ${g.due ?? "미정"} · 합계 ${g.total === null ? "산출 대기" : fmt(g.total) + "원"}</p></div>`,
+      <p>오늘 발주 시 예상 납기 ${g.due ?? "미정"} · 합계 ${g.total === null ? "산출 대기" : fmt(g.total) + "원"}</p>${g.total !== null ? btn("발주서 · 메일 초안", "purchase:" + d.drafts.indexOf(g), "primary") : ""}</div>`,
         )
         .join("") ||
       empty(
@@ -274,16 +281,12 @@ function po() {
         "적정재고 또는 안전재고에 미달하면 공급사별로 초안을 만듭니다.",
       )
     }
-    <p>기본 적정재고 ${d.store.settings.weeks}주 · 최소 발주 수량(MOQ) 적용 · 승인과 외부 발송은 꺼져 있습니다.</p></section>
+    <p>기본 적정재고 ${d.store.settings.weeks}주 · 최소 발주 수량(MOQ) 적용 · 검토 요청만 저장하며 외부 발송은 꺼져 있습니다.</p></section>
     <section class="panel"><div class="heading"><h2>입고 예정 및 대조</h2>${chip(d.inbound && d.receiptsLinked ? "파일 연결" : "미연동", d.inbound && d.receiptsLinked ? "green" : "")}</div>
-    ${d.inbound?.map((p) => `<div class="task"><b>${esc(p.po)}</b><span>${esc(row(p.code)?.name || p.code)} · ${p.due} 예정</span>${p.received ?? "—"} / ${p.qty}개 ${p.received === null ? chip("대조 대기") : p.received === p.qty ? chip("입고 완료", "green") : p.received > p.qty ? chip("초과 입고", "red") : chip(p.due < d.today ? "지연" : "미입고 잔량", "amber")}</div>`).join("") || "<p>" + (d.inbound ? "등록된 발주 내역이 없습니다." : "발주 내역과 이지어드민 입고 이력을 연결하면 발주번호·상품코드로 대조합니다.") + "</p>"}</section>`;
+    ${d.inbound?.map((p) => `<div class="task"><b>${esc(p.po)} · ${siteName(p.site)}</b><span>${esc(row(p.code)?.name || p.code)} · ${p.due} 예정</span>${p.received ?? "—"} / ${p.qty}개 ${p.received === null ? chip("대조 대기") : p.received === p.qty ? chip("입고 완료", "green") : p.received > p.qty ? chip("초과 입고", "red") : chip(p.due < d.today ? "지연" : "미입고 잔량", "amber")}</div>`).join("") || "<p>" + (d.inbound ? "등록된 발주 내역이 없습니다." : "발주 내역과 이지어드민 입고 이력을 연결하면 발주번호·상품코드로 대조합니다.") + "</p>"}</section>`;
 }
 function cs() {
-  return `<section class="panel"><div class="heading"><h2>주문 · 송장 조회</h2>${chip(d.ordersLinked ? "파일 연결" : "미연동", d.ordersLinked ? "green" : "")}</div>
-    <form id="order" class="line"><input name="order" aria-label="주문번호" placeholder="주문번호 전체 입력" required ${d.ordersLinked ? "" : "disabled"}><button class="primary" ${d.ordersLinked ? "" : "disabled"}>조회</button></form><div id="result"></div></section>
-    <section class="panel"><div class="heading"><h2>문의 · 클레임</h2>${go("settings", "연동 설정")}</div>
-    ${d.tickets === null ? empty("cs", "판매처 연결 대기 중", channels.join(" · ") + " 문의를 연결하면 이곳에 표시합니다.") : d.tickets.map((t, i) => btn(`${chip(t.channel, "violet")}<b>${esc(t.kind)}</b><span>${esc(t.text)}</span>${icon("chev")}`, "ticket:" + i, "task")).join("") || empty("check", "접수된 문의가 없습니다", "연결된 문의 파일 기준입니다.")}
-    <p>수동 검토 모드 · 정책 문구를 초안으로 사용합니다. AI 생성과 자동 응답은 꺼져 있습니다.</p></section>`;
+  return inbox();
 }
 const input = (label, key, value = "", type = "text", attrs = "") =>
   `<label>${label}<input type="${type}" name="${key}" value="${esc(value)}" ${attrs}></label>`;
@@ -292,19 +295,15 @@ const number = (label, key, val, max = 1e9, min = 1, required = false) =>
 const saveButton = '<button class="primary">저장</button>';
 function settings() {
   const { settings: s, suppliers } = d.store;
-  const links = [
-    ["이지어드민 · I100 / IE10", d.ezConfigured ? "계정 설정됨 · 파일 조회" : "재고 파일 연결"],
-    ...channels.map((c) => [c, d.tickets?.some((t) => t.channel === c) ? "문의 파일 연결" : "API 미연동"]),
-    ["슬랙 · 카카오톡", "발송 꺼짐"],
-  ];
-  return `<div class="columns"><section class="panel"><div class="heading"><h2>데이터 연결</h2></div>
-  ${links.map(([k, v]) => `<div class="pair">${k}${chip(v, v.includes("연결") || v.includes("파일") ? "green" : "")}</div>`).join("")}<p>계정과 API 키는 서버 환경변수에서 관리합니다.</p></section>
-  <section class="panel"><div class="heading"><h2>기본 발주 기준</h2></div><form id="settings">
+  return (
+    directory() +
+    `<div class="columns"><section class="panel"><div class="heading"><h2>기본 발주 기준</h2></div><form id="settings">
     ${number("적정재고 (주)", "weeks", s.weeks, 52, 1, true)}${number("리드타임 (일)", "lead", s.lead, 365, 1, true)}
-    <p>상품별 기준이 우선입니다. 저장하면 발주 초안이 다시 계산됩니다.</p>${saveButton}</form></section></div>
+    <p>상품별 기준이 우선입니다. 저장하면 발주 초안이 다시 계산됩니다.</p>${saveButton}</form></section>
   <section class="panel"><div class="heading"><h2>공급사 <em>${suppliers.length}</em></h2>${btn(icon("plus") + "공급사 등록", "supplier:", "primary")}</div>
-  ${suppliers.map((s) => btn(`<b>${esc(s.name)}</b><span>리드타임 ${s.lead || d.store.settings.lead}일 · MOQ ${s.moq || 1}개</span>${icon("chev")}`, "supplier:" + s.id, "task")).join("") || "<p>등록된 공급사가 없습니다. 등록 후 상품 상세에서 공급사와 단가를 연결하세요.</p>"}${go("stock", "상품별 연결")}</section>
-  <section class="panel"><div class="heading"><h2>CS 매뉴얼 · 답변 정책</h2></div><div class="filters">${kinds.map((k) => btn(k + (d.store.policies[k] ? " ✓" : ""), "policy:" + k, "btn")).join("")}</div></section>`;
+  ${suppliers.map((s) => btn(`<b>${esc(s.name)}</b><span>리드타임 ${s.lead || d.store.settings.lead}일 · MOQ ${s.moq || 1}개</span>${icon("chev")}`, "supplier:" + s.id, "task")).join("") || "<p>등록된 공급사가 없습니다. 등록 후 상품 상세에서 공급사와 단가를 연결하세요.</p>"}${go("stock", "상품별 연결")}</section></div>
+  <section class="panel"><div class="heading"><h2>CS 매뉴얼 · 답변 정책</h2></div><div class="filters">${kinds.map((k) => btn(k + (d.store.policies[k] ? " ✓" : ""), "policy:" + k, "btn")).join("")}</div></section>`
+  );
 }
 function show(h, content) {
   modal.innerHTML = `<div class="heading"><h2>${h}</h2><button data-act="close" aria-label="닫기">${icon("close")}</button></div>${content}<p role="alert" id="error"></p>`;
@@ -325,8 +324,8 @@ function product(code) {
   show(
     "상품 상세",
     `<div class="rank">${title(r, [code, r.opt].filter(Boolean).join(" · "))}${ring(r)}</div>
-    <p>가용 ${fmt(r.available)}개 · 적정 ${fmt(r.target)}개 · 안전 ${fmt(r.safety)}개 · 권장 발주 ${fmt(r.qty)}개</p>
-    <p>소진 예상 ${r.out ?? "산출 불가"} · 수집 기준 ${esc(d.updatedAt)}</p>
+    ${r.parts?.map((x) => `<p>${siteName(x.site)} · ${esc(x.localCode)} · 정상 ${fmt(x.stock)}개 / 접수 ${fmt(x.backlog)}개 · ${esc(x.at)}</p>`).join("") || ""}<p>가용 ${fmt(r.available)}개 · 적정 ${fmt(r.target)}개 · 안전 ${fmt(r.safety)}개 · 권장 발주 ${fmt(r.qty)}개</p>
+    <p>소진 예상 ${r.out ?? "산출 불가"} · 수집 기준 ${esc(r.asOf || d.updatedAt)}</p>
     <details><summary>원료 · 전성분</summary><p>${esc([a?.type, a?.spec, a?.basis].filter(Boolean).join(" · "))}</p><p>${esc(a?.label)}</p><ul>${list(a?.ingredients)}</ul><p>${esc(a?.note || (!a?.label && !a?.ingredients ? "등록된 성분 정보가 없습니다." : ""))}</p>
       ${(a?.sources || []).map((s) => (/^https:\/\//.test(s.url) ? `<a class="source" target="_blank" rel="noreferrer" href="${esc(s.url)}">${esc(s.title)} ↗</a>` : "")).join("")}</details>
     <form id="product"><input type="hidden" name="code" value="${esc(code)}"><label>공급사<select name="supplierId"><option value="">미지정</option>${d.store.suppliers.map((s) => `<option value="${esc(s.id)}" ${r.supplierId === s.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
@@ -338,22 +337,6 @@ function supplierForm(id) {
   show(
     id ? "공급사 수정" : "공급사 등록",
     `<form id="supplier"><input name="id" type="hidden" value="${esc(id)}">${input("공급사명", "name", s.name, "text", 'required maxlength="100"')}${input("전화번호", "phone", s.phone, "tel")}${input("이메일", "email", s.email, "email")}<div class="grid">${number("리드타임 (일)", "lead", s.lead || d.store.settings.lead, 365, 1, true)}${number("최소 발주 수량 (개)", "moq", s.moq || 1, 1e8, 1, true)}</div>${saveButton}</form>`,
-  );
-}
-async function ticket(i) {
-  const t = d.tickets[i],
-    match = t.order && d.ordersLinked ? await api("order", { order: t.order, channel: t.channel }) : null;
-  if (!d) return;
-  const o = match?.results[0];
-  const answer = [
-    d.store.policies[t.kind],
-    t.kind === "배송" && o?.tracking && o.carrier ? `운송장 정보는 ${o.carrier} ${o.tracking}입니다.` : "",
-  ]
-    .filter(Boolean)
-    .join("\n");
-  show(
-    esc(t.channel) + " · " + esc(t.kind),
-    `<p>${esc(t.at)} · ${esc(t.order || "주문 미지정")}</p><div class="group">${esc(t.text)}</div><label>검토용 초안<textarea readonly placeholder="등록된 답변 정책이 없습니다.">${esc(answer)}</textarea></label><p>승인 및 발송 불가 · 원문과 주문 상태를 확인하세요.</p>`,
   );
 }
 function error(e) {
@@ -386,18 +369,50 @@ document.addEventListener("click", async (e) => {
     }
     if (key === "item") product(v);
     if (key === "supplier") supplierForm(v);
-    if (key === "ticket") await ticket(+v);
+    if (key === "slots") {
+      slotGroup = v;
+      render();
+    }
+    if (key === "inbox") {
+      inboxFilter = v;
+      render();
+    }
+    if (key === "ticket") await openReply(+v);
+    if (key === "purchase") await openPurchase(+v);
+    if (key === "file") await download(v);
+    if (key === "ai") {
+      const request = review,
+        r = await api("ai", request);
+      if (r && request === review && modal.open) {
+        $("#message").value = r.message;
+        $("#queued").innerHTML = "";
+      }
+    }
+    if (key === "queue" || key === "poqueue") {
+      const r =
+        key === "queue"
+          ? await api("review", { ...review, message: $("#message").value })
+          : await api("purchase-review", review);
+      if (r && modal.open) {
+        $("#queued").innerHTML = chip(r.status, "green");
+        await load();
+      }
+    }
     if (key === "policy")
       show(
         esc(v) + " 답변 정책",
         `<form id="policy"><input type="hidden" name="kind" value="${esc(v)}"><label>검토용 표준 문구<textarea name="body" maxlength="3000">${esc(d.store.policies[v])}</textarea></label>${saveButton}</form>`,
       );
-    if (key === "close") modal.close();
+    if (key === "close") {
+      review = null;
+      modal.close();
+    }
   } catch (e) {
     error(e);
   }
 });
 document.addEventListener("input", (e) => {
+  if (e.target.id === "message") $("#queued").innerHTML = "";
   if (e.target.id === "query") {
     query = e.target.value;
     $("#rows").innerHTML = stockRows();
@@ -420,7 +435,8 @@ document.addEventListener("submit", async (e) => {
         $("#result").innerHTML =
           result.results
             .map(
-              (o) => `<p>${esc([o.channel, o.state, o.carrier, o.tracking].filter(Boolean).join(" · "))}</p>`,
+              (o) =>
+                `<p>${esc([siteName(o.site), o.channel, o.account, o.state, o.carrier, o.tracking].filter(Boolean).join(" · "))}</p>`,
             )
             .join("") || "<p>일치하는 주문이 없습니다.</p>";
       return;
@@ -451,3 +467,125 @@ load().catch((e) => {
   login();
   error(e);
 });
+
+function siteName(site) {
+  return site === "herelogis" ? "히어로지스" : site === "dnslogis" ? "dnslogis" : "기존 자료";
+}
+function sources() {
+  const state = d.legacy
+    ? "기존 재고 파일"
+    : !d.aligned
+      ? "수집일 불일치"
+      : d.complete
+        ? "두 곳 수집됨"
+        : "일부 수집";
+  return `<section class="panel sources"><div class="heading"><h2>물류사별 재고</h2>${chip(state, d.complete ? "green" : "amber")}</div>
+    <div class="grid">${d.sources.map((x) => `<div class="warehouse"><i class="violet">${icon("stock")}</i><div><b>${siteName(x.site)}</b><small>${x.updatedAt ? esc(x.updatedAt) + " · " + x.count + "종" : "수집 자료 없음"}</small></div>${chip(x.failed ? "수집 실패" : x.updatedAt ? "파일 확인" : "연결 대기", x.failed ? "red" : x.updatedAt ? "green" : "")}</div>`).join("")}</div>
+    <p>${d.legacy ? "기존 파일은 물류사 구분이 없어 한 번만 표시합니다." : d.aligned ? "연결이 확인된 상품만 합산합니다. 미연결 " + d.unmapped + "종은 물류사별로 표시합니다." : "수집일이 달라 상품과 판매량 합산을 보류했습니다."}</p></section>`;
+}
+function directory() {
+  const { logistics, accounts } = d.connections;
+  const groups = [...new Set(accounts.map((s) => s.group))];
+  const selected = groups.includes(slotGroup) ? slotGroup : groups[0];
+  const items = accounts.filter((a) => a.group === selected);
+  return `<section class="panel"><div class="heading"><h2>이지어드민 · 물류사 2곳</h2>${chip("역할별 계정 6개", "violet")}</div>
+    <div class="grid">${logistics
+      .map(
+        (
+          x,
+        ) => `<div class="sitecard"><div class="heading"><h3>${siteName(x.site)}</h3><small>${x.site}</small></div>
+    ${x.roles.map((r) => `<div class="pair"><b>${r.name}</b>${chip(r.configured ? "환경변수 있음" : "설정 대기", r.configured ? "violet" : "")}</div>`).join("")}</div>`,
+      )
+      .join("")}</div>
+    <p>${icon("lock")} 계정 정보는 Railway 환경변수에서만 받습니다. 설정 여부와 실제 연결 상태는 별도로 확인합니다.</p></section>
+    <section class="panel"><div class="heading"><h2>판매처와 업무 채널</h2>${chip("판매처 23슬롯", "violet")}</div>
+    <div class="filters">${groups.map((g) => btn(g + " " + accounts.filter((a) => a.group === g).length, "slots:" + g, selected === g ? "selected" : "")).join("")}</div>
+    <div class="accountlist">${items.map((a) => `<div class="account"><div><b>${esc(a.name)}${a.hold ? " · 두 번째 행" : ""}</b><small>${a.id === "widget" ? "선택 기능" : a.id === "naver_mail" ? "발주서 PDF · 엑셀 첨부" : a.id === "reply_ai" ? "정책 기반 · 발송 전 검토" : a.id === "channel" ? "상담 문의" : a.id === "naverpay" ? "취소 · 반품 · 교환" : a.id}</small></div>${chip(a.hold ? "중복 확인" : a.configured ? "환경변수 있음" : "설정 대기", a.hold ? "amber" : a.configured ? "violet" : "")}</div>`).join("")}</div>
+    <p>${selected === "스마트스토어" ? "공쥬샵 제외 · 누브릭 두 번째 행은 별도 계정 확인 전까지 수집하지 않습니다." : selected === "네이버 메일" ? "앱에서 검토용 메일 파일만 생성합니다. 네이버 임시저장과 발송은 꺼져 있습니다." : selected === "비동기 CS" ? "아톡 전화는 종료 예정으로 신규 수집 대상에서 제외했습니다." : "계정 슬롯은 사전 설정용입니다. 외부 API 자동 수집과 발송은 꺼져 있습니다."}</p></section>`;
+}
+function inbox() {
+  const groups = ["전체", "채널톡", "판매처 Q&A", "클레임", "1:1 게시판"];
+  function group(t) {
+    if (["교환", "환불", "반품", "파손", "클레임"].includes(t.kind) || t.account === "naverpay")
+      return "클레임";
+    if (t.account === "channel" || t.channel === "채널톡") return "채널톡";
+    if (t.account === "widget") return "1:1 게시판";
+    return "판매처 Q&A";
+  }
+  const items = (d.tickets || [])
+    .map((t, i) => ({ t, i }))
+    .filter(({ t }) => inboxFilter === "전체" || group(t) === inboxFilter);
+  return `<section class="panel"><div class="heading"><h2>문의 · 클레임</h2>${go("settings", "연동 설정")}</div>
+    <div class="filters">${groups.map((g) => btn(g, "inbox:" + g, g === inboxFilter ? "selected" : "")).join("")}</div>
+    ${
+      !d.tickets
+        ? empty("cs", "문의 채널 연결 대기", "채널톡 · 판매처 Q&A · 네이버페이 클레임 · 자체 1:1 게시판")
+        : items
+            .map(({ t, i }) => {
+              const a = d.connections.accounts.find((x) => x.id === t.account);
+              return btn(
+                `${chip(t.queued ? "승인 요청됨" : a ? a.name : t.channel, t.queued ? "green" : "violet")}<b>${esc(t.kind)}</b><span>${esc(t.text)}</span>${icon("chev")}`,
+                "ticket:" + i,
+                "task",
+              );
+            })
+            .join("") || empty("check", "표시할 문의가 없습니다", "현재 선택한 분류 기준입니다.")
+    }
+    <p>환불 · 교환 · 파손은 승인 필수입니다. ${d.aiAvailable ? "AI 초안 사용 가능" : "AI 미연동 · 정책 문구 사용"} · 외부 발송 꺼짐</p></section>
+    <section class="panel"><div class="heading"><h2>주문 · 송장 조회</h2>${chip(d.ordersLinked ? "파일 연결" : "미연동", d.ordersLinked ? "green" : "")}</div>
+    <form id="order" class="line"><input name="order" aria-label="주문번호" placeholder="주문번호 전체 입력" required ${d.ordersLinked ? "" : "disabled"}><button class="primary" ${d.ordersLinked ? "" : "disabled"}>조회</button></form><div id="result"></div></section>`;
+}
+let slotGroup = "카페24",
+  inboxFilter = "전체",
+  review = null;
+async function openReply(i) {
+  const t = d.tickets[i],
+    key = { id: t.id, channel: t.channel, account: t.account };
+  const r = await api("reply", key);
+  if (!r) return;
+  review = { ...key, revision: r.revision };
+  show(
+    esc(r.source) + " · " + esc(t.kind),
+    `
+    ${chip(r.review ? "승인 필수" : "송장 확인", "violet")} <span id="queued">${r.saved ? chip("검토 대기", "green") : ""}</span>
+    <p>${esc(t.at)} · ${esc(t.order || "주문 미지정")} · ${r.matchCount === 1 ? esc(r.state) : r.matchCount > 1 ? "여러 주문 일치 · 송장 삽입 보류" : "주문 일치 없음"}</p>
+    <div class="group">${esc(t.text)}</div>
+    <label>답변 초안<textarea id="message" maxlength="4000" placeholder="검토할 답변을 작성하세요.">${esc(r.saved?.message ?? r.message)}</textarea></label>
+    <div class="actions">${r.canAI ? btn("AI 초안 생성", "ai", "btn") : ""}${btn("승인 요청 저장", "queue", "primary")}<button class="btn" disabled>승인 발송</button></div>
+    <p>검토 요청은 내부에만 저장됩니다. 고객에게 발송되지 않습니다.</p>`,
+  );
+}
+async function openPurchase(i) {
+  const supplierId = d.drafts[i].supplierId;
+  const p = await api("purchase", { supplierId });
+  if (!p) return;
+  review = { supplierId, revision: p.revision };
+  show(
+    "네이버 메일 · 발주 초안",
+    `<p>바디메디 발주 소통 메일</p>
+    <div class="group"><b>${esc(p.supplier)}</b><p>${esc(p.to || "공급사 메일 미등록")}</p></div>
+    <h3>${esc(p.subject)}</h3><p class="mailbody">${esc(p.message)}</p>
+    <div class="actions">${btn("PDF", "file:pdf")}${btn("엑셀", "file:xlsx")}${p.to ? btn("메일 초안 (.eml)", "file:eml") : ""}</div>
+    <div class="actions">${btn("승인 요청 저장", "poqueue", "primary")}<span id="queued">${p.saved ? chip("검토 대기", "green") : ""}</span><button class="btn" disabled>승인 발송</button></div>
+    <p>첨부파일 2개가 포함된 검토용 메일입니다. 네이버 메일함 저장과 실제 발송은 차단되어 있습니다.</p>`,
+  );
+}
+async function download(format) {
+  const res = await fetch("/api/document", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...review, format }),
+  });
+  if (res.status === 401) return login();
+  if (!res.ok)
+    throw Error(
+      res.status === 409
+        ? "발주 정보가 변경되었습니다. 새로고침 후 확인하세요."
+        : "파일을 생성하지 못했습니다. 발주 정보를 확인하세요.",
+    );
+  const link = document.createElement("a");
+  link.download = "한양리테일-발주초안." + format;
+  link.href = URL.createObjectURL(await res.blob());
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
