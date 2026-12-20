@@ -5,7 +5,7 @@ const { read, validate, check } = require("./domain");
 const { warehouses } = require("./connections");
 const stockPath = (dir, site) => join(dir, "stock-" + site + ".json");
 const failurePath = (dir, site) => join(dir, "failed-" + site);
-function loadStock(dir, root) {
+function loadStock(dir, root, fallback) {
   const statuses = warehouses.map((site) => {
     const path = stockPath(dir, site);
     const failed = existsSync(failurePath(dir, site));
@@ -21,8 +21,10 @@ function loadStock(dir, root) {
   const live = statuses.filter((s) => s.data);
   const sources = statuses.map(({ data, ...s }) => s);
   if (!live.length) {
-    const file = existsSync(join(dir, "data.json")) ? join(dir, "data.json") : join(root, "data.json");
-    return { ...validate(read(file)), sources, legacy: true, complete: false, aligned: true };
+    const local = join(dir, "data.json");
+    const privateFile = existsSync(local);
+    const data = privateFile ? read(local) : fallback || read(join(root, "data.json"));
+    return { ...validate(data), privateFile, sources, legacy: true, complete: false, aligned: true };
   }
   const path = join(dir, "sku-map.json");
   const mapping = existsSync(path) ? read(path) : {};

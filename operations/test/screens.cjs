@@ -5,6 +5,9 @@ const { chromium } = require("playwright"),
   { once } = require("events"),
   { createApp } = require("../server"),
   { randomBytes } = require("crypto");
+const { products } = require("../../data.json");
+const { items } = require("../../ingredients.json");
+const materialCount = products.filter((r) => items[r.code]?.part).length;
 const output = require("path").join(__dirname, "..", ".qa");
 fs.mkdirSync(output, { recursive: true });
 const dir = fs.mkdtempSync(output + "/ux-"),
@@ -230,6 +233,30 @@ function fixture() {
           await p.click('[data-act="template:footer"]');
         }
         if (view === "stock") {
+          await act("scope:parts");
+          assert.ok((await p.locator(".pagination").innerText()).includes("/ " + materialCount + "종"));
+          await snap("parts");
+          await p.fill("#query", "02969");
+          assert.equal(await p.locator(".inventory tbody tr").count(), 1);
+          await p.fill("#query", "");
+          await act("scope:products");
+          assert.ok(
+            (await p.locator(".pagination").innerText()).includes(
+              "/ " + (products.length - materialCount) + "종",
+            ),
+          );
+          await snap("products");
+          await p.fill("#query", "03000");
+          await p.click('[data-act="item:03000"]');
+          assert.ok(
+            (await p.locator("dialog").innerText()).includes(products.find((r) => r.code === "03000").opt),
+          );
+          await close();
+          await p.fill("#query", "");
+          await act("scope:all");
+          await act("sources");
+          assert.match(await p.locator("dialog").innerText(), /기존 재고/);
+          await close();
           for (let n = 1; n < 4; n++) {
             await act("pg:" + n);
             await snap("page" + (n + 1), false);

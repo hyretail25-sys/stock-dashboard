@@ -171,7 +171,10 @@ test("supplier draft generates Korean PDF, spreadsheet and unsent multipart mess
   };
   const inv = inventory({ updatedAt: raw.updatedAt, products: [product] }, store, null);
   const p = purchase(inv, store, "s");
-  assert.equal(p.total, 2100);
+  // As in template.html, ceil((29 / 7) * 7 * 7) is 204 in JS. 204 - 182 = 22.
+  assert.equal(inv.rows[0].target, 204);
+  assert.equal(inv.rows[0].reorder, 22);
+  assert.equal(p.total, 2200);
   assert.equal((await build(p, "pdf")).subarray(0, 4).toString(), "%PDF");
   assert.equal((await build(p, "xlsx")).subarray(0, 2).toString(), "PK");
   const mail = (await build(p, "eml")).toString();

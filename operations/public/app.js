@@ -104,9 +104,11 @@ function login() {
   modal.innerHTML = "";
   root.innerHTML = `<main class="login"><form id="login" class="panel">${brand}<h1>운영 센터 로그인</h1><p>CS · 발주 · 재고 통합 관리</p><label>관리자 계정<input name="user" autocomplete="username" required></label><label>비밀번호<input type="password" autocomplete="current-password" name="password" required></label><button class="primary">로그인 ${icon("arrow")}</button></form></main>`;
 }
+let lastLoaded = 0;
 async function load() {
   const data = await api("dashboard");
   if (!data) return;
+  lastLoaded = Date.now();
   d = data;
   render();
 }
@@ -125,7 +127,7 @@ function render() {
 }
 function ring(r) {
   const pct = r.days === null ? 0 : Math.min(100, (r.days / (r.weeks * 7 + 21)) * 100);
-  return `<div class="ring ${tone(r)}" title="소진까지 남은 일수 / 주의 기준 일수"><svg viewBox="0 0 56 56"><circle cx="28" cy="28" r="25"/><circle cx="28" cy="28" r="25" pathLength="100" stroke-dasharray="${pct} 100"/></svg><b>${r.days === null ? "—" : "D-" + r.days}</b></div>`;
+  return `<div class="ring ${tone(r)}" title="소진까지 남은 일수 / 주의 기준 일수"><svg viewBox="0 0 56 56"><circle cx="28" cy="28" r="25"/><circle cx="28" cy="28" r="25" pathLength="100" stroke-dasharray="${pct} 100"/></svg><b>${r.status === "품절" ? "품절" : r.days === null ? "—" : "D-" + r.days}</b></div>`;
 }
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 function chart() {
@@ -300,8 +302,10 @@ function product(code) {
   show(
     "상품 상세",
     `<div class="rank">${title(r, [code, r.opt].filter(Boolean).join(" · "))}${ring(r)}</div>
-    ${r.parts?.map((x) => `<p>${siteName(x.site)} · ${esc(x.localCode)} · 정상 ${fmt(x.stock)}개 / 접수 ${fmt(x.backlog)}개 · ${esc(x.at)}</p>`).join("") || ""}<p>가용 ${fmt(r.available)}개 · 적정 ${fmt(r.target)}개 · 안전 ${fmt(r.safety)}개 · 권장 발주 ${fmt(r.qty)}개</p>
-    <p>소진 예상 ${r.out ?? "예측 어려움"} · 재고 기준 ${esc(r.asOf || d.updatedAt)}</p>
+    ${r.parts?.map((x) => `<p>${siteName(x.site)} · ${esc(x.localCode)} · 정상 ${fmt(x.stock)}개 / 접수 ${fmt(x.backlog)}개 · ${esc(x.at)}</p>`).join("") || ""}<p>${r.part ? "부자재" : "판매 제품"} · 가용 ${fmt(r.available)}개 · 적정 ${fmt(r.target)}개 · 안전 ${fmt(r.safety)}개</p>
+    <p>최근 7일 ${fmt(r.sales)}개 · 직전 7일 ${fmt(r.prev7)}개 · 권장 발주 ${fmt(r.reorder)}개</p>
+    ${r.qty !== r.reorder ? "<p>발주 초안 " + fmt(r.qty) + "개 · 안전재고, 입고 예정량과 최소 발주 수량을 반영했습니다.</p>" : ""}
+    <p>소진 예상 ${r.status === "품절" ? "품절" : (r.out ?? "예측 어려움")}${r.orderBy == null ? "" : r.orderBy <= 0 ? " · 즉시 발주" : " · " + fmt(r.orderBy) + "일 안에 발주"} · 재고 기준 ${esc(r.asOf || d.updatedAt)}</p>
     <details><summary>원료 · 전성분</summary><p>${esc([a?.type, a?.spec, a?.basis].filter(Boolean).join(" · "))}</p><p>${esc(a?.label)}</p><ul>${list(a?.ingredients)}</ul><p>${esc(a?.note || (!a?.label && !a?.ingredients ? "등록된 성분 정보가 없습니다." : ""))}</p>
       ${(a?.sources || []).map((s) => (/^https:\/\//.test(s.url) ? `<a class="source" target="_blank" rel="noreferrer" href="${esc(s.url)}">${esc(s.title)} ↗</a>` : "")).join("")}</details>
     <form id="product"><input type="hidden" name="code" value="${esc(code)}"><label>공급사<select name="supplierId"><option value="">미지정</option>${d.store.suppliers.map((s) => `<option value="${esc(s.id)}" ${r.supplierId === s.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
@@ -323,6 +327,7 @@ document.addEventListener("click", async (e) => {
   const a = e.target.closest('a[href^="#"]');
   if (a) {
     stockPage = 0;
+    scope = "all";
     pane = "queue";
     filter = a.dataset.watch ? "주의" : "전체";
     query = "";
@@ -338,8 +343,12 @@ document.addEventListener("click", async (e) => {
       await api("logout", {});
     }
     if (key === "reload") {
+      if (page() === "stock" && !(await api("stock/refresh", {}))) return;
       await load();
-      if (d) notice("화면을 새로고쳤습니다.");
+      if (d)
+        notice(
+          d.stockSource.failed ? "재고를 불러오지 못해 마지막 자료를 표시합니다." : "화면을 새로고쳤습니다.",
+        );
     }
     if (key === "template") {
       currentTemplate = v;
@@ -480,7 +489,30 @@ addEventListener("hashchange", () => {
   modal.close();
   render();
   window.scrollTo(0, 0);
+  refreshVisible();
 });
+// Refresh an open stock view without interrupting search, edits or other tabs.
+async function updateVisibleStock() {
+  if (
+    !d ||
+    page() !== "stock" ||
+    document.hidden ||
+    modal.open ||
+    document.activeElement?.id === "query" ||
+    Date.now() - lastLoaded < 900000
+  )
+    return;
+  const current = d;
+  const next = await api("dashboard");
+  if (!next || d !== current || page() !== "stock" || modal.open || document.activeElement?.id === "query")
+    return;
+  lastLoaded = Date.now();
+  d = next;
+  render();
+}
+const refreshVisible = () => updateVisibleStock().catch(error);
+setInterval(refreshVisible, 60000);
+document.addEventListener("visibilitychange", refreshVisible);
 addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
 });
@@ -494,15 +526,15 @@ function siteName(site) {
 }
 function sources() {
   const state = d.legacy
-    ? "기존 재고 파일"
+    ? sourceName()
     : !d.aligned
       ? "기준일 다름"
       : d.complete
         ? "두 곳 확인"
         : "일부만 확인";
-  return `<section class="panel sources"><div class="heading"><h2>물류사별 재고</h2>${chip(state, d.complete ? "green" : "amber")}</div>
-    <div class="grid">${d.sources.map((x) => `<div class="warehouse"><i class="violet">${icon("stock")}</i><div><b>${siteName(x.site)}</b><small>${x.updatedAt ? esc(x.updatedAt) + " · " + x.count + "종" : "재고 내역 없음"}</small></div>${chip(x.failed ? "조회 실패" : x.updatedAt ? "내역 확인" : "연결 필요", x.failed ? "red" : x.updatedAt ? "green" : "")}</div>`).join("")}</div>
-    <p>${d.legacy ? "기존 파일은 물류사 구분이 없어 한 번만 표시합니다." : d.aligned ? "연결이 확인된 상품만 합산합니다. 미연결 " + d.unmapped + "종은 물류사별로 표시합니다." : "기준일이 달라 상품과 판매량 합산을 보류했습니다."}</p></section>`;
+  return `<section class="panel sources"><div class="heading"><h2>물류사별 재고</h2>${chip(state, d.complete || (d.stockSource.checked && !d.stockSource.failed) ? "green" : "amber")}</div>
+    ${d.stockSource.checked ? "<p>기존 재고 확인 시각 " + new Date(d.stockSource.checked).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) + "</p>" : ""}<div class="grid">${d.sources.map((x) => `<div class="warehouse"><i class="violet">${icon("stock")}</i><div><b>${siteName(x.site)}</b><small>${x.updatedAt ? esc(x.updatedAt) + " · " + x.count + "종" : "재고 내역 없음"}</small></div>${chip(x.failed ? "조회 실패" : x.updatedAt ? "내역 확인" : "연결 필요", x.failed ? "red" : x.updatedAt ? "green" : "")}</div>`).join("")}</div>
+    <p>${d.legacy ? (d.stockSource.failed ? "기존 재고 조회에 실패해 마지막 자료를 표시합니다." : "기존 재고는 물류사별 자료와 중복 합산하지 않습니다.") : d.aligned ? "연결이 확인된 상품만 합산합니다. 미연결 " + d.unmapped + "종은 물류사별로 표시합니다." : "기준일이 달라 상품과 판매량 합산을 보류했습니다."}</p></section>`;
 }
 const flowSteps = [
   {

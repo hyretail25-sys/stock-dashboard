@@ -1364,3 +1364,86 @@ dialog .sources .grid {
     display: none;
   }
 }
+
+.scopebar,
+.scopes,
+.feed {
+  display: flex;
+  align-items: center;
+}
+.scopebar {
+  padding: 0 22px;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.scopes {
+  gap: 20px;
+}
+.scopes button {
+  padding: 15px 0 13px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+}
+.scopes .picked {
+  background: none;
+  color: var(--accent);
+  border-color: currentColor;
+}
+.scopes .picked .count {
+  background: var(--soft);
+  color: inherit;
+}
+.feed {
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.feed .ic {
+  width: 14px;
+  height: 14px;
+}
+.feed.failed {
+  color: #9b5d05;
+}
+.days b span {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 450;
+  margin-right: 6px;
+}
+@media (max-width: 1280px) {
+  .days b span {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .scopebar {
+    padding: 0 12px;
+    gap: 0 8px;
+  }
+  .scopes {
+    gap: 12px;
+  }
+  .scopes button {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .scopes .count {
+    padding: 0 4px;
+    font-size: 11px;
+  }
+  .feed {
+    font-size: 11px;
+    padding: 10px 0;
+    gap: 2px;
+  }
+  .feed.failed {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}

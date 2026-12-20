@@ -9,7 +9,7 @@ const { read, integer, field, check, feeds, inventory, kst } = require("./domain
 const { openVault } = require("./vault");
 const { channelService } = require("./channel");
 const { registry } = require("./connections");
-const { loadStock } = require("./stock");
+const { stockSource } = require("./stock-source");
 const { purchase, ticketDraft, reviewQueue, kinds, aiDraft } = require("./workflow");
 const { types: documentTypes, build } = require("./documents");
 const root = resolve(__dirname, "..");
@@ -107,8 +107,8 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
   const inbox = () => channel.combine(feeds(dir));
   const queue = reviewQueue(db);
   const canApprove = !!env.OPS_APPROVER && env.OPS_APPROVER === env.ADMIN_USER;
-  const snapshot = () => loadStock(dir, root);
-  const ingredients = () => read(join(root, "ingredients.json"));
+  const stockFeed = stockSource(db, dir, root, adapters.stockFetch ?? (production ? fetch : null));
+  const { snapshot, ingredients } = stockFeed;
   function save(input) {
     const c = config();
     if (input.rev !== c.rev) return false;
@@ -343,7 +343,12 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
             ) ?? [],
         });
       }
+      if (post && path === "/api/stock/refresh") {
+        await stockFeed.refresh(true);
+        return json(200, stockFeed.info(snapshot()));
+      }
       if (!post && path === "/api/dashboard") {
+        await stockFeed.refresh();
         const store = config(),
           { tickets, orders, inbound, receiptsLinked, channelState } = inbox();
         const stock = snapshot(),
@@ -366,8 +371,11 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
               queued: !!queue.get("cs", key, draft),
             };
           }) ?? null;
-        for (const r of inv.rows) r.photo = !!photo(r);
         const ing = ingredients();
+        for (const r of inv.rows) {
+          r.photo = !!photo(r);
+          r.part = !!ing.items[r.code]?.part;
+        }
         return json(200, {
           ...inv,
           store,
@@ -376,6 +384,7 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
           stale: Date.now() - Date.parse(inv.updatedAt.replace(" ", "T") + "+09:00") > 36 * 3600000,
           ingredients: ing.items,
           ingredientDate: ing.updatedAt,
+          stockSource: stockFeed.info(stock),
           tickets: displayTickets,
           inbound,
           receiptsLinked,

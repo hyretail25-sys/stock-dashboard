@@ -1,4 +1,5 @@
 "use strict";
+let scope = "all";
 let stage = 0,
   stockPage = 0,
   stockSort = "priority",
@@ -56,29 +57,48 @@ function shellHeader(key) {
   const status = key === "cs" ? "조회 실패" : !d.legacy && !d.complete ? "일부만 확인" : "업데이트 지연";
   return `<header class="topline"><div class="pageTitle"><h1>${pages[key]}</h1>${key === "home" ? `<span class="today">${stamp}</span>` : ""}</div>
  <div class="sync">${warn ? `<span class="signal amber" title="최근 조회 시각을 확인하세요">${status}</span>` : ""}<span class="syncstamp">${esc(info)}</span>
- <button class="btn" title="저장된 데이터 다시 읽기" aria-label="새로고침" data-act="reload">${icon("refresh")}</button><button class="mobile" aria-label="로그아웃" data-act="logout">${icon("logout")}</button></div></header>`;
+ <button class="btn" title="새로고침" aria-label="새로고침" data-act="reload">${icon("refresh")}</button><button class="mobile" aria-label="로그아웃" data-act="logout">${icon("logout")}</button></div></header>`;
+}
+function sourceName() {
+  if (d.stockSource.failed) return "마지막 저장 자료";
+  return {
+    dashboard: "기존 재고 연동",
+    bundled: "기존 재고 파일",
+    private: "별도 재고 파일",
+    warehouse: "물류사별 재고",
+  }[d.stockSource.kind];
 }
 function stock() {
+  const parts = d.rows.filter((r) => r.part).length;
+  const scopes = [
+    ["all", "전체", d.rows.length],
+    ["products", "판매 제품", d.rows.length - parts],
+    ["parts", "부자재", parts],
+  ];
   const stats = [
     ["전체", d.rows.length],
-    ["발주 권장", d.rows.filter((r) => r.qty).length],
+    ["발주 필요", d.rows.filter((r) => ["발주 필요", "품절"].includes(r.status)).length],
     ["주의", d.rows.filter((r) => r.status === "주의").length],
     ["안전재고 미달", d.rows.filter((r) => r.low).length],
   ];
-  return `<section class="stocktop panel">${stats.map(([s, n]) => action(`<span>${s === "전체" ? "전체 품목" : s}</span><b>${n}<small>종</small></b>`, "filter:" + s, "statcell" + (filter === s ? " on" : ""))).join("")}</section>
- <section class="panel stockpanel"><div class="stocktools"><div class="filters">${["전체", "품절", "발주 필요", "주의", "충분", "판매없음"].map((s) => action(s === "판매없음" ? "판매 없음" : s, "filter:" + s, filter === s ? "selected" : "")).join("")}</div>
- <div class="toolset"><label class="search">${icon("search")}<input id="query" aria-label="상품 검색" placeholder="상품명 또는 코드" value="${esc(query)}"></label>${action(glyph("building") + "물류사", "sources")}</div></div>
+  return `<section class="stocktop panel">${stats.map(([s, n]) => action(`<span>${s === "전체" ? "전체 품목" : s}</span><b>${n}<small>종</small></b>`, "stat:" + s, "statcell" + (filter === s || (filter === "발주 필요 전체" && s === "발주 필요") ? " on" : ""))).join("")}</section>
+ <section class="panel stockpanel"><div class="scopebar"><div class="scopes" role="group" aria-label="품목 구분">${scopes.map(([key, label, n]) => action(label + " " + countTag(n), "scope:" + key, scope === key ? "picked" : "")).join("")}</div>${action((d.stockSource.failed ? "조회 실패 · " : "") + sourceName() + icon("chev"), "sources", d.stockSource.failed ? "feed failed" : "feed")}</div><div class="stocktools"><div class="filters">${["전체", "품절", "발주 필요", "주의", "충분", "판매없음"].map((s) => action(s === "판매없음" ? "판매 없음" : s, "filter:" + s, filter === s ? "selected" : "")).join("")}</div>
+ <div class="toolset"><label class="search">${icon("search")}<input id="query" aria-label="상품 검색" placeholder="상품명 또는 코드" value="${esc(query)}"></label></div></div>
  <div class="stocktable" id="stocktable">${stockTable()}</div>
- <div class="stocknote">${icon("clock")}<span>¹ 일평균 출고는 최근 7일 이지어드민 발주량으로 추정합니다. 소진일은 수집 시점의 가용재고 기준입니다.</span></div></section>`;
+ <div class="stocknote">${icon("clock")}<span>¹ 일평균 출고는 최근 7일 이지어드민 발주량으로 추정합니다. 소진일은 가용재고와 최근 7일 판매량 기준입니다. 발주 초안에는 안전재고, 입고 예정량과 최소 수량도 반영합니다.</span></div></section>`;
 }
 function stockTable() {
   const visible = d.rows.filter(
     (r) =>
+      (scope === "all" || (scope === "parts") === r.part) &&
       (filter === "전체" ||
         filter === r.status ||
-        (filter === "발주 권장" && r.qty > 0) ||
+        (filter === "발주 필요 전체" && ["품절", "발주 필요"].includes(r.status)) ||
         (filter === "안전재고 미달" && r.low)) &&
-      (r.name + " " + r.code).toLowerCase().includes(query.trim().toLowerCase()),
+      [r.name, r.opt, r.code, supplier(r.supplierId)?.name]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
   );
   if (stockSort !== "priority")
     visible.sort((a, b) =>
@@ -102,27 +122,20 @@ function stockTable() {
     ["가용재고", "available"],
     ["일평균 출고¹", "sales"],
     ["안전 / 적정"],
-    ["품절 예상", "days"],
-    ["권장 발주량", "qty"],
+    ["품절 예상", "daysLeft"],
+    ["권장 발주량", "reorder"],
   ];
   return `<table class="inventory"><thead><tr>${heads.map(([label, key]) => `<th>${key ? action(label + (stockSort === key ? (ascending ? " ↑" : " ↓") : glyph("sort")), "sort:" + key, "sort") : label}</th>`).join("")}</tr></thead><tbody>${part
     .map((r) => {
       const bar = r.days === null ? 0 : Math.min(100, (r.days / (r.weeks * 7 + 21)) * 100);
       const t = tone(r),
-        status =
-          r.status === "품절"
-            ? "품절"
-            : r.low
-              ? "안전재고 미달"
-              : r.status === "판매없음"
-                ? "판매 없음"
-                : r.status;
-      return `<tr><td>${btn(title(r), "item:" + r.code, "bare")}</td><td>${chip(status, t)}</td>
+        status = r.status === "판매없음" ? "판매 없음" : r.status;
+      return `<tr><td>${btn(title(r, r.parts ? undefined : r.code + (r.part ? " · 부자재" : "") + (r.low ? " · 안전재고 미달" : "")), "item:" + r.code, "bare")}</td><td>${chip(status, t)}</td>
  <td data-label="현재고">${fmt(r.stock)}</td><td>${fmt(r.backlog)}</td><td>${fmt(r.available)}</td>
- <td data-label="일평균 출고¹">${(r.sales / 7).toLocaleString("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</td>
+ <td data-label="일평균 출고¹">${r.avg7.toLocaleString("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</td>
  <td>${fmt(r.safety)} <span class="slash">/</span> ${fmt(r.target)}</td>
- <td class="forecast" title="${r.out || "최근 판매 없음"}"><div class="days ${t}"><b>${r.days === null ? "—" : "D-" + fmt(r.days)}</b><svg viewBox="0 0 100 4" preserveAspectRatio="none"><rect width="100" height="4" rx="2" fill="#EAECF0"/><rect width="${bar}" height="4" rx="2" fill="currentColor"/></svg></div></td>
- <td data-label="권장 발주량">${r.qty ? btn(fmt(r.qty) + "개", "item:" + r.code, "link") : "—"}</td></tr>`;
+ <td class="forecast" title="${r.out || "최근 판매 없음"}"><div class="days ${t}"><b>${r.out && r.status !== "품절" ? "<span>" + mdDate(r.out) + "</span>" : ""}${r.status === "품절" ? "품절" : r.days === null ? "—" : "D-" + r.days}</b><svg viewBox="0 0 100 4" preserveAspectRatio="none"><rect width="100" height="4" rx="2" fill="#EAECF0"/><rect width="${bar}" height="4" rx="2" fill="currentColor"/></svg></div></td>
+ <td data-label="권장 발주량">${r.reorder ? btn(fmt(r.reorder) + "개", "item:" + r.code, "link") : "—"}</td></tr>`;
     })
     .join(
       "",
@@ -346,6 +359,17 @@ document.addEventListener("click", async (e) => {
     ctx = review;
   try {
     switch (cmd) {
+      case "scope":
+        scope = v;
+        filter = "전체";
+        stockPage = 0;
+        return render();
+      case "stat":
+        filter = v === "발주 필요" ? "발주 필요 전체" : v;
+        scope = "all";
+        stockPage = 0;
+        query = "";
+        return render();
       case "filter":
         filter = v;
         stockPage = 0;

@@ -2,6 +2,7 @@
 const { readFileSync, existsSync } = require("node:fs");
 const { join } = require("node:path");
 const { warehouses, connectedIds, allowedTicket } = require("./connections");
+const { originalStock } = require("./legacy-stock");
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 const dateAt = (day, days) =>
   new Date(Date.parse(day.slice(0, 10)) + days * 86400000).toISOString().slice(0, 10);
@@ -142,27 +143,14 @@ function inventory(snapshot, store, inbound, day = kst()) {
   const rows = products
     .map((p) => {
       const c = store.products[p.code] || {};
-      const supplier = store.suppliers.find((s) => s.id === c.supplierId);
-      const weeks = integer(+(c.weeks ?? store.settings.weeks), 52, 1);
-      const lead = integer(+(supplier?.lead || store.settings.lead), 365, 1);
-      const sales = sum(p.daily.slice(-7)),
-        avg = sales / 7,
-        available = p.stock - p.backlog;
-      const target = Math.ceil(sales * weeks);
+      const base = originalStock(p, store, p.asOf || updatedAt);
+      const { sup: supplier, avail: available, sales7: sales, avg7: avg, target, status, reorder } = base;
+      const weeks = integer(+base.weeks, 52, 1);
+      const lead = integer(+base.lead, 365, 1);
       const safety = integer(+(c.safety ?? Math.ceil(avg * lead)));
       const low = available < safety;
-      const days =
-        !sales && !p.backlog ? null : available <= 0 ? 0 : sales ? Math.floor((available * 7) / sales) : null;
-      const status =
-        !sales && !p.backlog
-          ? "판매없음"
-          : available <= 0
-            ? "품절"
-            : available <= target
-              ? "발주 필요"
-              : available <= target + sales * 3
-                ? "주의"
-                : "충분";
+      const projected = status !== "판매없음" && Number.isFinite(base.daysLeft);
+      const days = projected ? Math.floor(base.daysLeft) : null;
       const due = dateAt(day, lead);
       const incoming = sum(
         (inbound ?? [])
@@ -195,16 +183,23 @@ function inventory(snapshot, store, inbound, day = kst()) {
         moq,
         supplierId: supplier?.id ?? null,
         cost: +c.cost > 0 ? integer(+c.cost) : null,
-        out: days === null ? null : dateAt(p.asOf || updatedAt, days),
+        reorder,
+        avg7: avg,
+        prev7: base.prev7,
+        daysLeft: projected ? base.daysLeft : null,
+        orderBy: projected ? Math.floor(base.orderBy) : null,
+        out:
+          projected && Number.isFinite(base.outDate?.getTime())
+            ? base.outDate.toISOString().split("T")[0]
+            : null,
         due,
       };
     })
     .sort(
       (a, b) =>
-        Number(b.low) - Number(a.low) ||
-        statuses.indexOf(a.status) - statuses.indexOf(b.status) ||
-        (a.days ?? Infinity) - (b.days ?? Infinity) ||
-        a.name.localeCompare(b.name, "ko"),
+        (a.status === "품절" ? -1 : (a.daysLeft ?? Infinity)) -
+          (b.status === "품절" ? -1 : (b.daysLeft ?? Infinity)) ||
+        statuses.indexOf(a.status) - statuses.indexOf(b.status),
     );
   const groups = new Map();
   for (const r of rows.filter((x) => x.qty > 0)) {
