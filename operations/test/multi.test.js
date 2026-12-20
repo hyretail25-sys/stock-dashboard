@@ -114,7 +114,11 @@ test("same order and receipt IDs at distinct accounts and warehouses cannot coll
     { ...order, account: "smart_02", tracking: "02" },
     { ...order, site: "herelogis", tracking: "03" },
   ]);
-  put(dir, "inbox", [ticket, { ...ticket, account: "widget" }]);
+  put(dir, "inbox", [
+    ticket,
+    { ...ticket, account: "widget" },
+    { ...ticket, account: "smart_01", channel: "스마트스토어" },
+  ]);
   const p = { code: "A", po: "B", qty: 3, due: "2026-12-23" };
   put(
     dir,
@@ -131,11 +135,15 @@ test("same order and receipt IDs at distinct accounts and warehouses cannot coll
     f.inbound.map((i) => i.received),
     [1, 2],
   );
+  assert.deepEqual(
+    f.tickets.map((t) => t.account),
+    ["channel", "smart_01"],
+  );
   assert.equal(ticketDraft(f.tickets[0], f.orders, {}).tracking, "택배 01");
   assert.equal(ticketDraft({ ...ticket, site: "" }, f.orders, {}).tracking, "");
   assert.equal(ticketDraft({ ...ticket, kind: "환불" }, f.orders, {}).review, true);
   put(dir, "inbox", [{ ...ticket, account: "smart_11" }]);
-  assert.throws(() => feeds(dir));
+  assert.deepEqual(feeds(dir).tickets, []);
 });
 test("AI interface excludes personal fields and approvals are local, idempotent and versioned", async () => {
   const t = { kind: "파손", id: "case", text: "마스킹 문의", account: "cafe24_01" };

@@ -1004,3 +1004,118 @@ dialog .primary,
     font-size: 12px;
   }
 }
+
+.secretbuttons,
+.syncbox,
+.policies > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.secretbuttons {
+  flex: none !important;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.secretbuttons .btn {
+  padding: 7px 11px;
+}
+.adapters .pair {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.accountlist {
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
+}
+.policies,
+.flowgrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 18px 0 10px;
+}
+.policies > div {
+  border-top: 1px solid var(--line);
+  padding: 14px 0 4px;
+  flex-wrap: wrap;
+}
+.policies small {
+  width: 100%;
+  margin: 0;
+}
+.syncbox {
+  padding: 15px 18px;
+  border-radius: 14px;
+  background: #f7f6ff;
+  justify-content: space-between;
+}
+.flow > p {
+  font-size: 20px;
+  color: var(--ink);
+  font-weight: 650;
+}
+.flowgrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 12px;
+}
+.flowgrid button {
+  min-height: 82px;
+  border-radius: 15px;
+  border: 1px solid #cfc9fa;
+  color: #392b9e;
+  background: #f7f6ff;
+  font-weight: 700;
+  font-size: clamp(18px, 1.4vw, 23px);
+  padding: 14px;
+  word-break: keep-all;
+  line-height: 1.4;
+}
+.flowgrid button:hover,
+.flowgrid button[aria-pressed="true"] {
+  background: #4d3ac4 !important;
+  color: #fff !important;
+}
+.flowgrid .ic {
+  width: 24px;
+  height: 24px;
+}
+#guide {
+  font-size: 19px;
+  background: #f7f8fa;
+  color: #252439;
+  padding: 18px 20px;
+  border-radius: 14px;
+  line-height: 1.65;
+  margin: 14px 0;
+  word-break: keep-all;
+}
+@media (max-width: 960px) {
+  .flowgrid,
+  .policies,
+  .panel > .adapters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .flowgrid button {
+    min-height: 68px;
+    font-size: 20px;
+    justify-content: flex-start;
+    padding-left: 22px;
+    gap: 14px;
+  }
+  .adapters .pair,
+  .syncbox {
+    font-size: 13px;
+  }
+  .secretbuttons {
+    gap: 5px;
+  }
+  .syncbox {
+    flex-wrap: wrap;
+  }
+  .account {
+    padding: 12px;
+  }
+  .accountlist {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -42,8 +42,7 @@ const extra = [
   ["toss", "토스", "기타 판매처"],
   ["naverpay", "네이버페이 클레임", "기타 판매처"],
   ["playauto", "플레이오토", "기타 판매처"],
-  ["channel", "채널톡", "비동기 CS"],
-  ["widget", "자체 1:1 게시판", "비동기 CS"],
+  ["channel", "채널톡", "상담"],
   ["naver_mail", "바디메디 발주 소통 메일", "네이버 메일"],
   ["reply_ai", "답변 초안", "AI"],
 ].map(([id, name, group]) => ({ id, name, group }));
@@ -56,27 +55,75 @@ function loginKeys(site, role) {
   const base = ("EZ_" + site + "_" + role).toUpperCase();
   return [base + "_ID", base + "_PW"];
 }
-function registry(env) {
-  const ready = (keys) => keys.every((k) => !!env[k]?.trim());
+const credentialSpecs = new Map([
+  [
+    "channel",
+    { labels: ["Access Key", "Access Secret"], keys: ["CHANNEL_ACCESS_KEY", "CHANNEL_ACCESS_SECRET"] },
+  ],
+  ["channel_hook", { labels: ["웹훅 전용 토큰"], keys: ["CHANNEL_WEBHOOK_TOKEN"] }],
+  [
+    "naver_mail",
+    { labels: ["네이버 아이디", "메일 앱 비밀번호"], keys: ["NAVER_MAIL_ID", "NAVER_MAIL_APP_PASSWORD"] },
+  ],
+]);
+for (const site of warehouses)
+  for (const role of Object.keys(roles))
+    credentialSpecs.set(site + "_" + role, {
+      labels: ["이지어드민 아이디", "비밀번호"],
+      keys: loginKeys(site, role),
+    });
+for (const s of slots.filter((s) => !s.hold)) {
+  const base = "CONNECT_" + s.id.toUpperCase();
+  credentialSpecs.set(s.id, {
+    labels: ["계정 또는 API 아이디", "비밀번호 또는 API Secret"],
+    keys: [base + "_ID", base + "_SECRET"],
+  });
+}
+function registry(env, vault) {
+  function metadata(id) {
+    const spec = credentialSpecs.get(id);
+    if (!spec) return { configured: false };
+    if (vault) return vault.status(id);
+    return { configured: spec.keys.every((k) => !!env[k]?.trim()) };
+  }
   return {
+    unlocked: !!vault?.enabled,
+    hook: metadata("channel_hook"),
     logistics: warehouses.map((site) => ({
       site,
       roles: Object.entries(roles).map(([role, name]) => ({
         role,
         name,
-        configured: ready(loginKeys(site, role)),
+        ...metadata(site + "_" + role),
       })),
     })),
-    accounts: accounts.map((a) => ({
-      ...a,
-      configured:
-        !a.hold &&
-        ready(
-          a.id === "naver_mail"
-            ? ["NAVER_MAIL_ID", "NAVER_MAIL_APP_PASSWORD"]
-            : ["CONNECT_" + a.id.toUpperCase()],
-        ),
-    })),
+    accounts: accounts.map((a) => {
+      const legacy = !!env["CONNECT_" + a.id.toUpperCase()]?.trim();
+      if (a.hold) return { ...a, configured: false };
+      if (legacy && a.id !== "channel" && a.id !== "naver_mail")
+        return { ...a, configured: true, managed: true, state: "환경변수" };
+      return { ...a, ...metadata(a.id) };
+    }),
   };
 }
-module.exports = { warehouses, registry, loginKeys, accounts, connectedIds };
+function allowedTicket(t) {
+  if (!t || typeof t.channel !== "string") return false;
+  const channel = t.channel.trim();
+  if (
+    [t.medium, t.mediumType, t.contactMediumType, t.sourceType].some(
+      (x) => x && !["native", "channel", "web", "app", "channelTalk"].includes(x),
+    ) ||
+    t.phoneCall ||
+    t.call ||
+    t.meet
+  )
+    return false;
+  if (channel === "채널톡") return (!t.account || t.account === "channel") && (!t.type || t.type === "chat");
+  const slot = slots.find((a) => a.id === t.account && !a.hold);
+  return (
+    !!slot &&
+    [slot.group, slot.group + " Q&A"].includes(channel) &&
+    (!t.type || ["qa", "qna", "Q&A"].includes(t.type))
+  );
+}
+module.exports = { warehouses, registry, loginKeys, accounts, connectedIds, credentialSpecs, allowedTicket };

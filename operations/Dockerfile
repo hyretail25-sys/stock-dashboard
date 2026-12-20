@@ -3,7 +3,7 @@ FROM node:24-bookworm-slim AS base
 WORKDIR /srv
 COPY operations/package*.json ./operations/
 RUN npm ci --prefix operations --omit=dev --no-fund --no-audit
-COPY operations/domain.js operations/connections.js operations/stock.js ./operations/
+COPY operations/domain.js operations/connections.js operations/vault.js operations/stock.js ./operations/
 RUN mkdir /srv/private && chown node:node /srv/private
 ENV NODE_ENV=production PRIVATE_DIR=/srv/private
 
@@ -17,7 +17,7 @@ CMD ["node","operations/collect.js"]
 FROM base AS web
 COPY data.json ingredients.json suppliers.json ./
 COPY logos/ ./logos/
-COPY operations/server.js operations/documents.js operations/workflow.js operations/NanumGothic* ./operations/
+COPY operations/server.js operations/channel.js operations/documents.js operations/workflow.js operations/NanumGothic* ./operations/
 COPY operations/public/ ./operations/public/
 COPY operations/photos/ ./operations/photos/
 USER node

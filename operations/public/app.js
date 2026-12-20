@@ -94,6 +94,7 @@ async function api(path, body) {
         400: "입력값을 확인해 주세요.",
         403: "접속 주소를 확인해 주세요.",
         409: "설정이 변경되었습니다. 새로고침 후 다시 시도해 주세요.",
+        502: "채널톡 조회에 실패했습니다. 계정과 권한을 확인하세요.",
         429: "로그인 시도가 많습니다. 1분 뒤 다시 시도해 주세요.",
       }[res.status] || "데이터를 불러오지 못했습니다. 연결 및 원본을 확인해 주세요.",
     );
@@ -367,6 +368,27 @@ document.addEventListener("click", async (e) => {
       filter = v;
       render();
     }
+
+    if (key === "vault") credentialForm(v);
+    if (key === "flow") {
+      const selected = flowSteps[+v];
+      for (const b of document.querySelectorAll(".flowgrid button"))
+        b.setAttribute("aria-pressed", String(b.dataset.act === action));
+      $("#guide").hidden = false;
+      $("#guide").textContent = selected.guide;
+    }
+    if (key === "sync") {
+      const target = e.target.closest("button");
+      target.disabled = true;
+      target.textContent = "조회 중";
+      try {
+        const result = await api("channel/sync", {});
+        if (result) notice("채널톡 문의 " + result.count + "건을 확인했습니다.");
+      } finally {
+        await load();
+        target.disabled = false;
+      }
+    }
     if (key === "item") product(v);
     if (key === "supplier") supplierForm(v);
     if (key === "slots") {
@@ -425,6 +447,26 @@ document.addEventListener("submit", async (e) => {
     button = form.querySelector("button");
   button.disabled = true;
   try {
+    if (form.id === "credential") {
+      const values = Object.values(body);
+      form.reset();
+      try {
+        const result = await api("credentials", {
+          slot: form.dataset.slot,
+          rev: Number(form.dataset.rev),
+          values,
+        });
+        if (result) {
+          modal.close();
+          await load();
+          notice("인증 정보를 암호화해 저장했습니다.");
+        }
+      } finally {
+        values.fill("");
+        for (const k of Object.keys(body)) body[k] = "";
+      }
+      return;
+    }
     if (form.id === "login") {
       if (await api("login", body)) await load();
       return;
@@ -455,6 +497,9 @@ document.addEventListener("submit", async (e) => {
     button.disabled = false;
   }
 });
+modal.addEventListener("close", () => {
+  if (!modal.open && modal.querySelector("#credential")) modal.replaceChildren();
+});
 addEventListener("hashchange", () => {
   modal.close();
   render();
@@ -483,48 +528,116 @@ function sources() {
     <div class="grid">${d.sources.map((x) => `<div class="warehouse"><i class="violet">${icon("stock")}</i><div><b>${siteName(x.site)}</b><small>${x.updatedAt ? esc(x.updatedAt) + " · " + x.count + "종" : "수집 자료 없음"}</small></div>${chip(x.failed ? "수집 실패" : x.updatedAt ? "파일 확인" : "연결 대기", x.failed ? "red" : x.updatedAt ? "green" : "")}</div>`).join("")}</div>
     <p>${d.legacy ? "기존 파일은 물류사 구분이 없어 한 번만 표시합니다." : d.aligned ? "연결이 확인된 상품만 합산합니다. 미연결 " + d.unmapped + "종은 물류사별로 표시합니다." : "수집일이 달라 상품과 판매량 합산을 보류했습니다."}</p></section>`;
 }
+const flowSteps = [
+  {
+    title: "배송 조회",
+    icon: "stock",
+    guide: "주문하신 곳과 주문번호를 알려 주세요. 배송 상태와 송장번호를 확인해 드릴게요.",
+  },
+  {
+    title: "교환·반품/파손 사진",
+    icon: "refresh",
+    guide:
+      "주문번호와 교환·반품 사유를 알려 주세요. 파손된 경우에는 사진 버튼으로 상품과 포장 상태를 보내 주세요. 송장의 이름과 주소는 가려 주세요.",
+  },
+  {
+    title: "섭취법",
+    icon: "check",
+    guide: "제품 이름을 알려 주세요. 해당 제품의 표시사항을 확인해 섭취 방법을 안내해 드릴게요.",
+  },
+];
+function flowPreview() {
+  return `<section class="panel flow"><div class="heading"><h2>채널톡 상담 시작</h2>${chip("고객 화면 미리보기", "violet")}</div>
+    <p>무엇을 도와드릴까요?</p>
+    <div class="flowgrid">${flowSteps.map((f, i) => `<button data-act="flow:${i}" aria-pressed="false" aria-controls="guide">${icon(f.icon)}${f.title}</button>`).join("")}</div>
+    <div id="guide" role="status" hidden></div>
+    <small>버튼을 눌러 안내 문구를 확인하세요. 실제 채널톡에는 게시되지 않았습니다.</small></section>`;
+}
+function credentialList() {
+  return [
+    d.connections.hook,
+    ...d.connections.accounts,
+    ...d.connections.logistics.flatMap((x) =>
+      x.roles.map((r) => ({ ...r, name: siteName(x.site) + " · " + r.name })),
+    ),
+  ];
+}
+function credentialControl(a) {
+  if (a.hold) return chip("중복 확인", "amber");
+  const state = chip(a.state || "설정 대기", a.configured ? "green" : "");
+  if (!a.slot || a.managed) return state;
+  return `<div class="secretbuttons">${state}${btn(a.rev ? "교체" : "입력", "vault:" + a.slot, "btn")}</div>`;
+}
+function credentialForm(id) {
+  const a = credentialList().find((x) => x.slot === id);
+  if (!a || a.managed) return;
+  const name = id === "channel_hook" ? "채널톡 웹훅" : a.name;
+  const caption =
+    id === "channel_hook"
+      ? "API Secret과 다른 32자 이상의 무작위 웹훅 전용 토큰을 사용하세요."
+      : id === "channel"
+        ? "채널톡 API 키 관리에서 발급받은 두 값을 입력하세요."
+        : "계정 정보는 이 연결에만 사용됩니다.";
+  show(
+    esc(name) + " · " + (a.rev ? "인증 정보 교체" : "인증 정보 입력"),
+    `
+    <p>${caption}</p>
+    ${a.writable ? "" : '<p class="banner">암호화 보관함이 잠겨 있습니다. Railway의 마스터 키 설정을 확인하세요.</p>'}
+    <form id="credential" autocomplete="off" data-slot="${esc(id)}" data-rev="${a.rev}">
+    ${a.labels.map((label, i) => `<label>${esc(label)}<input name="value${i}" type="password" autocomplete="new-password" spellcheck="false" autocapitalize="off" required maxlength="${id === "channel_hook" ? 256 : 4096}" ${id === "channel_hook" ? 'minlength="32" pattern="[A-Za-z0-9_-]+"' : ""} ${a.writable ? "" : "disabled"}></label>`).join("")}
+    <p>${a.rev ? "저장하면 기존 정보를 교체합니다. " : ""}저장 후에는 입력값을 다시 볼 수 없습니다.</p>
+    <button class="primary" ${a.writable ? "" : "disabled"}>${icon("lock")}암호화 저장</button></form>`,
+  );
+}
 function directory() {
-  const { logistics, accounts } = d.connections;
-  const groups = [...new Set(accounts.map((s) => s.group))];
+  const { logistics, accounts, hook, unlocked } = d.connections;
+  const core = accounts.filter((a) => ["channel", "naver_mail"].includes(a.id));
+  const groups = [...new Set(accounts.filter((a) => !core.includes(a)).map((a) => a.group))];
   const selected = groups.includes(slotGroup) ? slotGroup : groups[0];
   const items = accounts.filter((a) => a.group === selected);
-  return `<section class="panel"><div class="heading"><h2>이지어드민 · 물류사 2곳</h2>${chip("역할별 계정 6개", "violet")}</div>
-    <div class="grid">${logistics
+  return `<section class="panel"><div class="heading"><h2>상담 · 발주 소통</h2>${chip(unlocked ? "보관함 사용 가능" : "보관함 잠김", unlocked ? "green" : "amber")}</div>
+    <div class="grid adapters">${core
       .map(
         (
-          x,
-        ) => `<div class="sitecard"><div class="heading"><h3>${siteName(x.site)}</h3><small>${x.site}</small></div>
-    ${x.roles.map((r) => `<div class="pair"><b>${r.name}</b>${chip(r.configured ? "환경변수 있음" : "설정 대기", r.configured ? "violet" : "")}</div>`).join("")}</div>`,
+          a,
+        ) => `<div class="sitecard"><div class="heading"><h3>${a.id === "channel" ? "채널톡" : "네이버 메일"}</h3>${chip(a.id === "channel" ? "메인 상담" : "발주 소통", "violet")}</div>
+    <div class="pair"><span>${a.id === "channel" ? "Access Key / Secret" : "바디메디 발주 메일"}</span>${credentialControl(a)}</div>
+    ${a.id === "channel" ? `<div class="pair"><span>웹훅 인증</span>${credentialControl(hook)}</div>` : "<p>PDF·엑셀 첨부 초안만 생성합니다. 외부 발송은 꺼져 있습니다.</p>"}</div>`,
       )
       .join("")}</div>
-    <p>${icon("lock")} 계정 정보는 Railway 환경변수에서만 받습니다. 설정 여부와 실제 연결 상태는 별도로 확인합니다.</p></section>
+    <p>${icon("lock")} ${unlocked ? "입력값은 암호화해 저장하며 다시 표시하지 않습니다." : "Railway에 마스터 키를 설정한 뒤 인증 정보를 저장할 수 있습니다."} 환경변수로 관리하는 계정은 서버에서만 교체할 수 있습니다.</p>
+    <div class="policies"><div><b>카카오톡 채널</b>${chip("채팅 OFF")}<small>알림톡 · 쿠폰 CRM 전용</small></div><div><b>아톡 전화</b>${chip("상담 제외")}<small>표기용 번호 1개 · ARS 자동 안내 후 종료</small></div></div>
+    <small>운영 방침입니다. 카카오톡과 아톡의 실제 설정은 별도로 적용합니다.</small></section>
+    <section class="panel"><div class="heading"><h2>이지어드민 · 물류사 2곳</h2>${chip("역할별 계정 6개", "violet")}</div>
+    <div class="grid adapters">${logistics.map((x) => `<div class="sitecard"><div class="heading"><h3>${siteName(x.site)}</h3><small>${x.site}</small></div>${x.roles.map((r) => `<div class="pair"><b>${r.name}</b>${credentialControl(r)}</div>`).join("")}</div>`).join("")}</div></section>
     <section class="panel"><div class="heading"><h2>판매처와 업무 채널</h2>${chip("판매처 23슬롯", "violet")}</div>
     <div class="filters">${groups.map((g) => btn(g + " " + accounts.filter((a) => a.group === g).length, "slots:" + g, selected === g ? "selected" : "")).join("")}</div>
-    <div class="accountlist">${items.map((a) => `<div class="account"><div><b>${esc(a.name)}${a.hold ? " · 두 번째 행" : ""}</b><small>${a.id === "widget" ? "선택 기능" : a.id === "naver_mail" ? "발주서 PDF · 엑셀 첨부" : a.id === "reply_ai" ? "정책 기반 · 발송 전 검토" : a.id === "channel" ? "상담 문의" : a.id === "naverpay" ? "취소 · 반품 · 교환" : a.id}</small></div>${chip(a.hold ? "중복 확인" : a.configured ? "환경변수 있음" : "설정 대기", a.hold ? "amber" : a.configured ? "violet" : "")}</div>`).join("")}</div>
-    <p>${selected === "스마트스토어" ? "공쥬샵 제외 · 누브릭 두 번째 행은 별도 계정 확인 전까지 수집하지 않습니다." : selected === "네이버 메일" ? "앱에서 검토용 메일 파일만 생성합니다. 네이버 임시저장과 발송은 꺼져 있습니다." : selected === "비동기 CS" ? "아톡 전화는 종료 예정으로 신규 수집 대상에서 제외했습니다." : "계정 슬롯은 사전 설정용입니다. 외부 API 자동 수집과 발송은 꺼져 있습니다."}</p></section>`;
+    <div class="accountlist">${items.map((a) => `<div class="account"><div><b>${esc(a.name)}${a.hold ? " · 두 번째 행" : ""}</b><small>${a.id === "reply_ai" ? "정책 기반 · 발송 전 검토" : a.id}</small></div>${credentialControl(a)}</div>`).join("")}</div>
+    <p>${selected === "스마트스토어" ? "공쥬샵 제외 · 누브릭 두 번째 행은 별도 계정 확인 전까지 수집하지 않습니다." : selected === "기타 판매처" ? "주문·정산 등 업무용입니다. CS 인박스에는 수집하지 않습니다." : "설정 상태는 연결 성공 여부와 다릅니다. 판매처 문의는 기본 Q&A만 수집 대상입니다."}</p></section>`;
 }
 function inbox() {
-  const groups = ["전체", "채널톡", "판매처 Q&A", "클레임", "1:1 게시판"];
-  function group(t) {
-    if (["교환", "환불", "반품", "파손", "클레임"].includes(t.kind) || t.account === "naverpay")
-      return "클레임";
-    if (t.account === "channel" || t.channel === "채널톡") return "채널톡";
-    if (t.account === "widget") return "1:1 게시판";
-    return "판매처 Q&A";
-  }
+  const groups = ["전체", "채널톡", "판매처 Q&A", "클레임"];
   const items = (d.tickets || [])
     .map((t, i) => ({ t, i }))
-    .filter(({ t }) => inboxFilter === "전체" || group(t) === inboxFilter);
+    .filter(({ t }) => {
+      if (inboxFilter === "전체") return true;
+      if (inboxFilter === "클레임") return ["교환", "반품", "파손", "클레임", "환불"].includes(t.kind);
+      return (t.account === "channel" ? "채널톡" : "판매처 Q&A") === inboxFilter;
+    });
+  const channel = d.connections.accounts.find((a) => a.id === "channel");
+  const sync = d.channelState;
   return `<section class="panel"><div class="heading"><h2>문의 · 클레임</h2>${go("settings", "연동 설정")}</div>
+    <div class="syncbox"><div><b>채널톡</b> ${chip("메인", "violet")}<small>${sync.failed ? "최근 조회 실패 · 이전 자료 유지" : sync.running ? "조회 중" : sync.at ? "마지막 확인 " + new Date(sync.at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "실시간 수집 미확인"}</small></div>
+      ${channel.configured && d.connections.unlocked ? btn("문의 가져오기", "sync", "btn") : go("settings", "계정 설정")}</div>
     <div class="filters">${groups.map((g) => btn(g, "inbox:" + g, g === inboxFilter ? "selected" : "")).join("")}</div>
     ${
       !d.tickets
-        ? empty("cs", "문의 채널 연결 대기", "채널톡 · 판매처 Q&A · 네이버페이 클레임 · 자체 1:1 게시판")
+        ? empty("cs", "문의 채널 연결 대기", "채널톡 · 스마트스토어 · 쿠팡 · 카페24 기본 Q&A")
         : items
             .map(({ t, i }) => {
               const a = d.connections.accounts.find((x) => x.id === t.account);
               return btn(
-                `${chip(t.queued ? "승인 요청됨" : a ? a.name : t.channel, t.queued ? "green" : "violet")}<b>${esc(t.kind)}</b><span>${esc(t.text)}</span>${icon("chev")}`,
+                `${chip(t.queued ? "승인 요청됨" : a?.name || t.channel, t.queued ? "green" : "violet")}<b>${esc(t.kind)}</b><span>${esc(t.text)}</span>${icon("chev")}`,
                 "ticket:" + i,
                 "task",
               );
@@ -532,9 +645,11 @@ function inbox() {
             .join("") || empty("check", "표시할 문의가 없습니다", "현재 선택한 분류 기준입니다.")
     }
     <p>환불 · 교환 · 파손은 승인 필수입니다. ${d.aiAvailable ? "AI 초안 사용 가능" : "AI 미연동 · 정책 문구 사용"} · 외부 발송 꺼짐</p></section>
+    ${flowPreview()}
     <section class="panel"><div class="heading"><h2>주문 · 송장 조회</h2>${chip(d.ordersLinked ? "파일 연결" : "미연동", d.ordersLinked ? "green" : "")}</div>
     <form id="order" class="line"><input name="order" aria-label="주문번호" placeholder="주문번호 전체 입력" required ${d.ordersLinked ? "" : "disabled"}><button class="primary" ${d.ordersLinked ? "" : "disabled"}>조회</button></form><div id="result"></div></section>`;
 }
+
 let slotGroup = "카페24",
   inboxFilter = "전체",
   review = null;

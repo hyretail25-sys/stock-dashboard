@@ -1,7 +1,7 @@
 "use strict";
 const { readFileSync, existsSync } = require("node:fs");
 const { join } = require("node:path");
-const { warehouses, connectedIds } = require("./connections");
+const { warehouses, connectedIds, allowedTicket } = require("./connections");
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 const dateAt = (day, days) =>
   new Date(Date.parse(day.slice(0, 10)) + days * 86400000).toISOString().slice(0, 10);
@@ -58,23 +58,26 @@ function feeds(dir) {
     return { site, account };
   }
   const tickets =
-    optional("inbox")?.map((t) => {
-      const channel = field(t.channel),
-        id = field(t.id);
-      check(channel && id && field(t.kind) && field(t.text, 4000));
-      const orderAccount = field(t.orderAccount ?? t.account ?? "");
-      check(!orderAccount || connectedIds.has(orderAccount));
-      return {
-        ...source(t),
-        orderAccount,
-        channel,
-        id,
-        kind: t.kind,
-        text: t.text,
-        order: field(t.order ?? ""),
-        at: field(t.at),
-      };
-    }) ?? null;
+    optional("inbox")
+      ?.filter(allowedTicket)
+      .map((t) => {
+        const channel = field(t.channel),
+          id = field(t.id);
+        check(channel && id && field(t.kind) && field(t.text, 4000));
+        const orderAccount = field(t.orderAccount ?? t.account ?? "");
+        check(!orderAccount || connectedIds.has(orderAccount));
+        return {
+          ...source(t),
+          account: channel === "채널톡" ? "channel" : field(t.account),
+          orderAccount,
+          channel,
+          id,
+          kind: t.kind,
+          text: t.text,
+          order: field(t.order ?? ""),
+          at: field(t.at),
+        };
+      }) ?? null;
   const orders =
     optional("orders")?.map((o) => ({
       ...source(o),

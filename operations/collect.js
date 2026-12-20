@@ -3,7 +3,8 @@ const { join, resolve } = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { mkdirSync, existsSync, writeFileSync, renameSync, rmSync } = require("node:fs");
 const { read, validate, check } = require("./domain");
-const { warehouses, loginKeys } = require("./connections");
+const { openVault } = require("./vault");
+const { warehouses } = require("./connections");
 const { failurePath, stockPath } = require("./stock");
 function promote(data, dir, site) {
   check(warehouses.includes(site) && site === data.site);
@@ -36,16 +37,22 @@ async function collect(env = process.env, reader = require("./reader").readSite)
   check(![resolve(__dirname, ".."), __dirname, join(__dirname, "public")].includes(dir));
   const results = [];
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  for (const site of warehouses) {
-    const [id, pw] = loginKeys(site, "stock").map((k) => env[k]);
-    try {
-      check(id?.trim() && pw?.trim());
-      const data = await reader(site, id, pw);
-      results.push({ site, ok: true, count: promote(data, dir, site) });
-    } catch {
-      writeFileSync(failurePath(dir, site), new Date().toISOString());
-      results.push({ site, ok: false, status: id && pw ? "조회 또는 검증 실패" : "계정 미설정" });
+  const vault = openVault(dir, env);
+  try {
+    for (const site of warehouses) {
+      let id, pw;
+      try {
+        [id, pw] = vault.resolve(site + "_stock") || [];
+        check(id?.trim() && pw?.trim());
+        const data = await reader(site, id, pw);
+        results.push({ site, ok: true, count: promote(data, dir, site) });
+      } catch {
+        writeFileSync(failurePath(dir, site), new Date().toISOString());
+        results.push({ site, ok: false, status: id && pw ? "조회 또는 검증 실패" : "계정 미설정" });
+      }
     }
+  } finally {
+    vault.close();
   }
   return results;
 }

@@ -6,6 +6,8 @@ const { promisify } = require("node:util");
 const { join, resolve } = require("node:path");
 const { existsSync, mkdirSync, readFileSync } = require("node:fs");
 const { read, integer, field, check, feeds, inventory, kst } = require("./domain");
+const { openVault } = require("./vault");
+const { channelService } = require("./channel");
 const { registry } = require("./connections");
 const { loadStock } = require("./stock");
 const { purchase, ticketDraft, reviewQueue, kinds, aiDraft } = require("./workflow");
@@ -95,6 +97,9 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
     "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" +
     age +
     (origin.startsWith("https:") ? "; Secure" : "");
+  const vault = openVault(dir, env);
+  const channel = channelService(vault, adapters.channelFetch);
+  const inbox = () => channel.combine(feeds(dir));
   const queue = reviewQueue(db);
   const snapshot = () => loadStock(dir, root);
   const ingredients = () => read(join(root, "ingredients.json"));
@@ -163,6 +168,25 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
       if (!post && req.method !== "GET") return json(405, {});
       if (!post && path === "/health") return json(200, { ok: true });
       if (!post && assets.has(path)) return file(join(__dirname, "public", assets.get(path)));
+      if (post && path.split("?")[0] === "/hooks/channel") {
+        const token =
+          req.headers["x-channel-hook-token"] || new URL(path, "https://localhost").searchParams.get("token");
+        if (!channel.accepts(token)) return json(403, {});
+        if (req.headers["content-type"]?.split(";")[0] !== "application/json") return json(415, {});
+        let text = "";
+        req.setEncoding("utf8");
+        for await (const chunk of req) {
+          text += chunk;
+          if (text.length > 524288) return json(413, {});
+        }
+        let event;
+        try {
+          event = JSON.parse(text);
+        } catch {
+          return json(400, {});
+        }
+        return json(channel.notify(event), {});
+      }
       if (post && (req.headers.origin !== origin || req.headers["content-type"] !== "application/json"))
         return json(403, {});
       const now = Date.now();
@@ -204,6 +228,18 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
         res.setHeader("Set-Cookie", cookie("", 0));
         return json(200, {});
       }
+      if (post && path === "/api/credentials") {
+        const result = vault.save(body);
+        return json(result, { ok: result === 200 });
+      }
+      if (post && path === "/api/channel/sync") {
+        if (!vault.enabled || !vault.status("channel").configured) return json(409, {});
+        try {
+          return json(200, await channel.sync());
+        } catch {
+          return json(502, {});
+        }
+      }
       if (post && path === "/api/config") {
         let saved;
         try {
@@ -215,7 +251,7 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
         return json(saved ? 200 : 409, {});
       }
       if (post && ["/api/reply", "/api/review", "/api/ai"].includes(path)) {
-        const { tickets, orders } = feeds(dir),
+        const { tickets, orders } = inbox(),
           store = config();
         const t = tickets?.find(
           (x) => x.id === body.id && x.channel === body.channel && x.account === body.account,
@@ -269,7 +305,7 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
       }
       if (!post && path === "/api/dashboard") {
         const store = config(),
-          { tickets, orders, inbound, receiptsLinked } = feeds(dir);
+          { tickets, orders, inbound, receiptsLinked, channelState } = inbox();
         const stock = snapshot(),
           inv = inventory(stock, store, inbound);
         const sources = stock.sources;
@@ -297,7 +333,8 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
           inbound,
           receiptsLinked,
           ordersLinked: orders !== null,
-          connections: registry(env),
+          connections: registry(env, vault),
+          channelState,
           sources,
           legacy: stock.legacy,
           complete: stock.complete,
@@ -317,7 +354,11 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
       json(500, { error: "데이터 또는 저장소 상태를 확인해 주세요." });
     }
   });
-  server.on("close", () => db.close());
+  server.on("close", () => {
+    channel.close();
+    vault.close();
+    db.close();
+  });
   return server;
 }
 if (require.main === module) {
