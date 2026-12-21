@@ -199,6 +199,11 @@ function fixture() {
         await nav(view);
         await snap(view);
         if (view === "settings") {
+          await p.click("[data-act=admin-account]");
+          await snap("account");
+          assert.equal(await p.inputValue("#admin-account [name=username]"), "관리자");
+          await close();
+          await p.waitForSelector("#admin-account", { state: "detached" });
           assert.deepEqual(await p.locator("nav a span").allTextContents(), [
             "오늘 할 일",
             "CS 인박스",
@@ -329,6 +334,21 @@ function fixture() {
     await close();
     await act("stage:2");
     assert.equal(await p.locator(".receipt").count(), 1);
+    await nav("settings");
+    await p.click("[data-act=admin-account]");
+    const nextPassword = randomBytes(24).toString("hex");
+    await p.fill("#admin-account [name=username]", "운영관리자");
+    await p.fill("[name=currentPassword]", password);
+    await p.fill("[name=newPassword]", nextPassword);
+    await p.fill("[name=confirmPassword]", nextPassword);
+    await p.click("#admin-account button");
+    await p.waitForSelector("#login");
+    assert.equal(await p.locator("#admin-account").count(), 0);
+    await p.fill("#login [name=user]", "운영관리자");
+    await p.fill("#login [name=password]", nextPassword);
+    await p.click("#login button");
+    await p.waitForSelector(".admin-card");
+    assert.equal(await p.innerText(".admin-card b"), "운영관리자");
     console.log(JSON.stringify({ count, issues, errors }));
     assert.equal(errors.length + issues.length, 0);
   } catch (e) {

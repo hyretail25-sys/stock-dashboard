@@ -87,6 +87,7 @@ async function api(path, body) {
       {
         400: "입력값을 확인해 주세요.",
         403: "접속 주소를 확인해 주세요.",
+        422: "현재 비밀번호가 맞지 않습니다. 다시 입력해 주세요.",
         409: "설정이 변경되었습니다. 새로고침 후 다시 시도해 주세요.",
         502: "채널톡 조회에 실패했습니다. 계정과 권한을 확인하세요.",
         429: "로그인 시도가 많습니다. 1분 뒤 다시 시도해 주세요.",
@@ -268,9 +269,26 @@ function noticeTemplates() {
  </section>`;
 }
 
+function accountForm() {
+  show(
+    "관리자 계정 · 비밀번호 변경",
+    `
+    <form id="admin-account">
+      <label>관리자 계정<input name="username" required autocomplete="username" maxlength="80" value="${esc(d.user)}"></label>
+      <label>현재 비밀번호<input type="password" name="currentPassword" autocomplete="current-password" required></label>
+      <label>새 비밀번호<input type="password" name="newPassword" autocomplete="new-password" minlength="16" maxlength="512" placeholder="16자 이상" aria-describedby="password-hint"></label>
+      <label>새 비밀번호 확인<input type="password" name="confirmPassword" autocomplete="new-password" maxlength="512" placeholder="새 비밀번호를 한 번 더 입력하세요"></label>
+      <p id="password-hint">계정명만 바꾸려면 새 비밀번호 두 칸을 비워 두세요. 저장하면 모든 기기에서 로그아웃됩니다.</p>
+      <button class="primary">저장하고 다시 로그인</button>
+    </form>`,
+  );
+}
 function settings() {
   const { settings: s, suppliers } = d.store;
   return (
+    `<section class="panel admin-card"><i>${icon("lock")}</i>
+      <div><h2>관리자 계정 · 비밀번호 변경</h2><p>현재 계정 <b>${esc(d.user)}</b></p></div>
+      ${btn("변경", "admin-account")}</section>` +
     noticeTemplates() +
     directory() +
     `<div class="columns"><section class="panel"><div class="heading"><h2>기본 발주 기준</h2></div><form id="settings">
@@ -338,6 +356,7 @@ document.addEventListener("click", async (e) => {
   if (!action) return;
   const [key, v] = action.split(":");
   try {
+    if (key === "admin-account") return accountForm();
     if (key === "logout") {
       login();
       await api("logout", {});
@@ -425,6 +444,22 @@ document.addEventListener("submit", async (e) => {
     button = form.querySelector("button");
   button.disabled = true;
   try {
+    if (form.id === "admin-account") {
+      body.username = body.username.trim();
+      if (!body.username) throw Error("관리자 계정을 입력해 주세요.");
+      if (body.newPassword !== body.confirmPassword) throw Error("새 비밀번호가 서로 다릅니다.");
+      if (body.newPassword && !body.newPassword.trim())
+        throw Error("공백만으로 비밀번호를 만들 수 없습니다.");
+      if (body.username === d.user && (!body.newPassword || body.newPassword === body.currentPassword))
+        throw Error("계정이나 비밀번호를 변경해 주세요.");
+      const result = await api("admin-account", body);
+      if (result) {
+        login();
+        notice("저장했습니다. 변경한 계정 정보로 다시 로그인해 주세요.");
+        $("#login [name=user]").focus();
+      }
+      return;
+    }
     if (form.id === "credential") {
       const values = Object.values(body);
       form.reset();
@@ -472,6 +507,10 @@ document.addEventListener("submit", async (e) => {
   } catch (e) {
     error(e);
   } finally {
+    if (form.id === "admin-account") {
+      for (const k of Object.keys(body)) body[k] = "";
+      form.elements.currentPassword.value = "";
+    }
     button.disabled = false;
   }
 });
@@ -481,7 +520,7 @@ modal.addEventListener("close", () => {
     activePO = null;
     modal.classList.remove("drawer");
   }
-  if (!modal.open && modal.querySelector("#credential")) modal.replaceChildren();
+  if (!modal.open && modal.querySelector("#credential, #admin-account")) modal.replaceChildren();
 });
 addEventListener("hashchange", () => {
   ++previewSeq;

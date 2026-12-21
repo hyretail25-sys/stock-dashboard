@@ -72,8 +72,6 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
   const production = env.NODE_ENV === "production" || !!env.RAILWAY_PROJECT_ID;
   const port = Number(env.PORT || 3480);
   const origin = env.APP_ORIGIN || (!production ? "http://127.0.0.1:" + port : "");
-  if (!env.ADMIN_USER?.trim() || !env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length < 16)
-    throw Error("ADMIN_USER 및 16자 이상 ADMIN_PASSWORD가 필요합니다.");
   if (
     !origin ||
     new URL(origin).origin !== origin ||
@@ -81,8 +79,33 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
   )
     throw Error("운영 시 HTTPS APP_ORIGIN과 PRIVATE_DIR가 필요합니다.");
   const dir = resolve(env.PRIVATE_DIR || join(__dirname, "private"));
+  const hasInitialLogin = env.ADMIN_USER?.trim() && env.ADMIN_PASSWORD?.length >= 16;
+  if (!hasInitialLogin && !existsSync(join(dir, "settings.sqlite")))
+    throw Error("ADMIN_USER 및 16자 이상 ADMIN_PASSWORD가 필요합니다.");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(join(dir, "settings.sqlite"));
+  db.exec(`CREATE TABLE IF NOT EXISTS admin_credentials (
+    id INTEGER PRIMARY KEY CHECK(id=1), username TEXT NOT NULL,
+    salt BLOB NOT NULL CHECK(length(salt)=32), hash BLOB NOT NULL CHECK(length(hash)=64),
+    revision INTEGER NOT NULL)`);
+  const readAdmin = db.prepare("SELECT username,salt,hash,revision FROM admin_credentials WHERE id=1");
+  const initial = readAdmin.get();
+  if (!initial && !hasInitialLogin) {
+    db.close();
+    throw Error("ADMIN_USER 및 16자 이상 ADMIN_PASSWORD가 필요합니다.");
+  }
+  // Keep bootstrap credentials out of SQLite until the administrator explicitly saves.
+  const salt = initial ? null : randomBytes(32);
+  const bootstrap = initial
+    ? null
+    : {
+        username: env.ADMIN_USER,
+        salt,
+        hash: scryptSync(env.ADMIN_PASSWORD, salt, 64),
+        revision: 0,
+      };
+  const admin = () => readAdmin.get() ?? bootstrap;
+  const derive = promisify(scrypt);
   db.exec(
     "CREATE TABLE IF NOT EXISTS config (id INTEGER PRIMARY KEY, rev INTEGER NOT NULL, body TEXT NOT NULL)",
   );
@@ -92,8 +115,6 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
     const rec = db.prepare("SELECT * FROM config WHERE id=1").get();
     return { ...JSON.parse(rec.body), rev: rec.rev };
   };
-  const salt = randomBytes(32),
-    key = scryptSync(env.ADMIN_PASSWORD, salt, 64);
   const sessions = new Map(),
     attempts = new Map();
   const cookie = (id, age) =>
@@ -106,6 +127,7 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
   const channel = channelService(vault, adapters.channelFetch);
   const inbox = () => channel.combine(feeds(dir));
   const queue = reviewQueue(db);
+  // Renaming the single administrator must never grant approval privileges.
   const canApprove = !!env.OPS_APPROVER && env.OPS_APPROVER === env.ADMIN_USER;
   const stockFeed = stockSource(db, dir, root, adapters.stockFetch ?? (production ? fetch : null));
   const { snapshot, ingredients } = stockFeed;
@@ -199,7 +221,11 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
       for (const cache of [sessions, attempts]) for (const [k, v] of cache) if (v.exp <= now) cache.delete(k);
       const sid = req.headers.cookie?.match(/(?:^|;\s*)hy_session=([a-f0-9]{64})(?:;|$)/)?.[1];
       const login = post && path === "/api/login";
-      if (!login && !sessions.has(sid)) return json(401, {});
+      const validSession = () => {
+        const session = sessions.get(sid);
+        return session && session.exp > Date.now() && session.revision === admin().revision;
+      };
+      if (!login && !validSession()) return json(401, {});
       let body = {};
       if (post) {
         let data = "";
@@ -215,17 +241,55 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
           return json(400, {});
         }
       }
-      if (login) {
-        const ip = req.socket.remoteAddress;
+      if (!login && !validSession()) return json(401, {});
+      const changeAdmin = post && path === "/api/admin-account";
+      if (login || changeAdmin) {
+        const ip = login ? req.socket.remoteAddress : "admin-change";
         const limit = attempts.get(ip) || { count: 0, exp: now + 60000 };
         if (++limit.count > 8) return json(429, {});
         attempts.set(ip, limit);
-        const test = await promisify(scrypt)(String(body.password || ""), salt, 64);
-        if (!timingSafeEqual(test, key) || body.user !== env.ADMIN_USER) return json(401, {});
+        const current = admin();
+        const password = login ? body.password : body.currentPassword;
+        const test = await derive(typeof password === "string" ? password : "", current.salt, 64);
+        if (current.revision !== admin().revision || (changeAdmin && !validSession())) return json(401, {});
+        if (!timingSafeEqual(test, current.hash) || (login && body.user !== current.username))
+          return json(login ? 401 : 422, {});
         attempts.delete(ip);
+        if (changeAdmin) {
+          const username = typeof body.username === "string" ? body.username.trim() : "";
+          const { newPassword, confirmPassword } = body;
+          if (
+            !username ||
+            username.length > 80 ||
+            /[\x00-\x1f\x7f]/.test(username) ||
+            typeof newPassword !== "string" ||
+            newPassword !== confirmPassword ||
+            (newPassword &&
+              (!newPassword.trim() ||
+                newPassword.length < 16 ||
+                newPassword.length > 512 ||
+                /[\r\n]/.test(newPassword))) ||
+            (username === current.username && (!newPassword || newPassword === password))
+          )
+            return json(400, {});
+          const nextSalt = randomBytes(32);
+          const hash = await derive(newPassword || password, nextSalt, 64);
+          if (!validSession()) return json(401, {});
+          const saved = db
+            .prepare(
+              `INSERT INTO admin_credentials VALUES(1,?,?,?,1)
+            ON CONFLICT(id) DO UPDATE SET username=excluded.username, salt=excluded.salt,
+            hash=excluded.hash, revision=revision+1 WHERE revision=?`,
+            )
+            .run(username, nextSalt, hash, current.revision);
+          if (saved.changes !== 1) return json(409, {});
+          sessions.clear();
+          res.setHeader("Set-Cookie", cookie("", 0));
+          return json(200, { ok: true });
+        }
         sessions.delete(sid);
         const id = randomBytes(32).toString("hex");
-        sessions.set(id, { exp: now + 8 * 3600000 });
+        sessions.set(id, { exp: now + 8 * 3600000, revision: current.revision });
         res.setHeader("Set-Cookie", cookie(id, 28800));
         return json(200, { ok: true });
       }
@@ -380,7 +444,7 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
           ...inv,
           store,
           today: kst(),
-          user: env.ADMIN_USER,
+          user: admin().username,
           stale: Date.now() - Date.parse(inv.updatedAt.replace(" ", "T") + "+09:00") > 36 * 3600000,
           ingredients: ing.items,
           ingredientDate: ing.updatedAt,

@@ -1,4 +1,37 @@
 /* Operations workspace */
+.admin-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.admin-card i {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 12px;
+  color: var(--accent);
+  background: var(--soft);
+}
+.admin-card p {
+  margin: 5px 0 0;
+}
+.admin-card b {
+  margin-left: 5px;
+  color: var(--ink);
+}
+.admin-card button {
+  margin-left: auto;
+}
+@media (max-width: 520px) {
+  .admin-card i {
+    display: none;
+  }
+  .admin-card h2 {
+    font-size: 15px;
+  }
+}
 :root {
   --bg: #f8f9fb;
   --line: #eaecf0;
