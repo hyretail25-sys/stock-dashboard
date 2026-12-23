@@ -50,7 +50,7 @@ test("admin rotation requires reauthentication, revokes sessions and persists ac
   assert.equal((await write({ currentPassword: next })).status, 422);
   assert.equal((await write({ username: " " })).status, 400);
   assert.equal(
-    (await write({ newPassword: next.slice(0, 15), confirmPassword: next.slice(0, 15) })).status,
+    (await write({ newPassword: next.slice(0, 3), confirmPassword: next.slice(0, 3) })).status,
     400,
   );
   assert.equal((await write({ confirmPassword: old })).status, 400);
@@ -103,4 +103,65 @@ test("admin rotation requires reauthentication, revokes sessions and persists ac
     200,
   );
   await login("이름변경", old);
+});
+
+test("four-character admin passwords retain leading zeroes on bootstrap, rotation and restart", async (t) => {
+  const base = join(__dirname, "../.qa");
+  mkdirSync(base, { recursive: true });
+  const dir = mkdtempSync(join(base, "login-"));
+  const origin = "http://127.0.0.1:36577";
+  const password = String(randomBytes(1)[0]).padStart(4, "0");
+  const next = String(300 + randomBytes(1)[0]).padStart(4, "0");
+  const config = { PRIVATE_DIR: dir, APP_ORIGIN: origin, ADMIN_USER: "admin", ADMIN_PASSWORD: password };
+  for (const invalid of [password.slice(1), "    ", ""]) {
+    assert.throws(() => createApp({ ...config, ADMIN_PASSWORD: invalid }), /ADMIN_PASSWORD/);
+  }
+  let server, url;
+  async function start() {
+    server = createApp(config);
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    url = "http://127.0.0.1:" + server.address().port;
+  }
+  async function close() {
+    if (!server?.listening) return;
+    server.close();
+    await once(server, "close");
+  }
+  t.after(close);
+  const post = (route, body, cookie = "") =>
+    fetch(url + "/api/" + route, {
+      method: "POST",
+      headers: { origin, cookie, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const login = (value) => post("login", { user: config.ADMIN_USER, password: value });
+  await start();
+  for (const path of ["/", "/login", "/login/"]) {
+    const page = await fetch(url + path);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /src="\/app.js"/);
+  }
+  assert.equal((await fetch(url + "/api/dashboard")).status, 401);
+  const response = await login(password);
+  assert.equal(response.status, 200);
+  const cookie = response.headers.get("set-cookie").split(";")[0];
+  const change = (value) =>
+    post(
+      "admin-account",
+      {
+        username: config.ADMIN_USER,
+        currentPassword: password,
+        newPassword: value,
+        confirmPassword: value,
+      },
+      cookie,
+    );
+  assert.equal((await change(next.slice(1))).status, 400);
+  assert.equal((await change(next)).status, 200);
+  assert.equal((await fetch(url + "/api/dashboard", { headers: { cookie } })).status, 401);
+  await close();
+  await start();
+  assert.equal((await login(password)).status, 401);
+  assert.equal((await login(next)).status, 200);
 });

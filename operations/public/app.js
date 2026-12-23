@@ -103,7 +103,7 @@ function login() {
   d = null;
   modal.close();
   modal.innerHTML = "";
-  root.innerHTML = `<main class="login"><form id="login" class="panel">${brand}<h1>운영 센터 로그인</h1><p>CS · 발주 · 재고 통합 관리</p><label>관리자 계정<input name="user" autocomplete="username" required></label><label>비밀번호<input type="password" autocomplete="current-password" name="password" required></label><button class="primary">로그인 ${icon("arrow")}</button></form></main>`;
+  root.innerHTML = `<main class="login"><form id="login" class="panel">${brand}<h1>운영 센터 로그인</h1><p>CS · 발주 · 재고 통합 관리</p><label>관리자 계정<input name="user" autocomplete="username" required></label><label>비밀번호<input type="password" autocomplete="current-password" name="password" minlength="4" required></label><button class="primary">로그인 ${icon("arrow")}</button></form></main>`;
 }
 let lastLoaded = 0;
 async function load() {
@@ -276,8 +276,8 @@ function accountForm() {
     <form id="admin-account">
       <label>관리자 계정<input name="username" required autocomplete="username" maxlength="80" value="${esc(d.user)}"></label>
       <label>현재 비밀번호<input type="password" name="currentPassword" autocomplete="current-password" required></label>
-      <label>새 비밀번호<input type="password" name="newPassword" autocomplete="new-password" minlength="16" maxlength="512" placeholder="16자 이상" aria-describedby="password-hint"></label>
-      <label>새 비밀번호 확인<input type="password" name="confirmPassword" autocomplete="new-password" maxlength="512" placeholder="새 비밀번호를 한 번 더 입력하세요"></label>
+      <label>새 비밀번호<input type="password" name="newPassword" autocomplete="new-password" minlength="4" maxlength="512" placeholder="4자 이상 · 16자 이상 권장" aria-describedby="password-hint"></label>
+      <label>새 비밀번호 확인<input type="password" name="confirmPassword" autocomplete="new-password" minlength="4" maxlength="512" placeholder="새 비밀번호를 한 번 더 입력하세요"></label>
       <p id="password-hint">계정명만 바꾸려면 새 비밀번호 두 칸을 비워 두세요. 저장하면 모든 기기에서 로그아웃됩니다.</p>
       <button class="primary">저장하고 다시 로그인</button>
     </form>`,

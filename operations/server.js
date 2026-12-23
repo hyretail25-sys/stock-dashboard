@@ -13,8 +13,12 @@ const { stockSource } = require("./stock-source");
 const { purchase, ticketDraft, reviewQueue, kinds, aiDraft } = require("./workflow");
 const { types: documentTypes, build } = require("./documents");
 const root = resolve(__dirname, "..");
+const minAdminLength = 4;
+const initialLoginError = `ADMIN_USER 및 ${minAdminLength}자 이상 ADMIN_PASSWORD가 필요합니다.`;
 const assets = new Map([
   ["/", "index.html"],
+  ["/login", "index.html"],
+  ["/login/", "index.html"],
   ["/app.js", "app.js"],
   ["/desk.js", "desk.js"],
   ["/desk.css", "desk.css"],
@@ -79,9 +83,13 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
   )
     throw Error("운영 시 HTTPS APP_ORIGIN과 PRIVATE_DIR가 필요합니다.");
   const dir = resolve(env.PRIVATE_DIR || join(__dirname, "private"));
-  const hasInitialLogin = env.ADMIN_USER?.trim() && env.ADMIN_PASSWORD?.length >= 16;
-  if (!hasInitialLogin && !existsSync(join(dir, "settings.sqlite")))
-    throw Error("ADMIN_USER 및 16자 이상 ADMIN_PASSWORD가 필요합니다.");
+  const hasInitialLogin =
+    env.ADMIN_USER?.trim() &&
+    typeof env.ADMIN_PASSWORD === "string" &&
+    env.ADMIN_PASSWORD.trim() &&
+    env.ADMIN_PASSWORD.length >= minAdminLength &&
+    !/[\r\n]/.test(env.ADMIN_PASSWORD);
+  if (!hasInitialLogin && !existsSync(join(dir, "settings.sqlite"))) throw Error(initialLoginError);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(join(dir, "settings.sqlite"));
   db.exec(`CREATE TABLE IF NOT EXISTS admin_credentials (
@@ -92,7 +100,7 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
   const initial = readAdmin.get();
   if (!initial && !hasInitialLogin) {
     db.close();
-    throw Error("ADMIN_USER 및 16자 이상 ADMIN_PASSWORD가 필요합니다.");
+    throw Error(initialLoginError);
   }
   // Keep bootstrap credentials out of SQLite until the administrator explicitly saves.
   const salt = initial ? null : randomBytes(32);
@@ -266,7 +274,7 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
             newPassword !== confirmPassword ||
             (newPassword &&
               (!newPassword.trim() ||
-                newPassword.length < 16 ||
+                newPassword.length < minAdminLength ||
                 newPassword.length > 512 ||
                 /[\r\n]/.test(newPassword))) ||
             (username === current.username && (!newPassword || newPassword === password))

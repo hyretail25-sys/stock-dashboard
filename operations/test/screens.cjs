@@ -336,19 +336,23 @@ function fixture() {
     assert.equal(await p.locator(".receipt").count(), 1);
     await nav("settings");
     await p.click("[data-act=admin-account]");
-    const nextPassword = randomBytes(24).toString("hex");
-    await p.fill("#admin-account [name=username]", "운영관리자");
+    const nextPassword = String(randomBytes(1)[0]).padStart(4, "0");
+    for (const name of ["newPassword", "confirmPassword"])
+      assert.equal(await p.locator("[name=" + name + "]").evaluate((el) => el.minLength), 4);
+    await p.fill("#admin-account [name=username]", "admin");
     await p.fill("[name=currentPassword]", password);
     await p.fill("[name=newPassword]", nextPassword);
     await p.fill("[name=confirmPassword]", nextPassword);
     await p.click("#admin-account button");
     await p.waitForSelector("#login");
     assert.equal(await p.locator("#admin-account").count(), 0);
-    await p.fill("#login [name=user]", "운영관리자");
+    await p.goto("http://127.0.0.1:36875/login");
+    await p.fill("#login [name=user]", "admin");
     await p.fill("#login [name=password]", nextPassword);
     await p.click("#login button");
-    await p.waitForSelector(".admin-card");
-    assert.equal(await p.innerText(".admin-card b"), "운영관리자");
+    await p.waitForSelector(".metrics");
+    await nav("settings");
+    assert.equal(await p.innerText(".admin-card b"), "admin");
     console.log(JSON.stringify({ count, issues, errors }));
     assert.equal(errors.length + issues.length, 0);
   } catch (e) {
