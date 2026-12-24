@@ -116,6 +116,12 @@ function openVault(dir, env) {
     save,
     enabled,
     readCache: () => decrypt(lookup.get("_channel_inbox")),
+    marketRead: (id) => decrypt(lookup.get("_market_" + id)),
+    marketWrite(id, value) {
+      if (!enabled) throw Error("보관함 잠김");
+      const slot = "_market_" + id;
+      transaction(() => seal(slot, (lookup.get(slot)?.rev || 0) + 1, value));
+    },
     cache: (value) => {
       if (!enabled) throw Error("보관함 잠김");
       transaction(() => seal("_channel_inbox", (lookup.get("_channel_inbox")?.rev || 0) + 1, value));

@@ -8,6 +8,7 @@ const { existsSync, mkdirSync, readFileSync } = require("node:fs");
 const { read, integer, field, check, feeds, inventory, kst } = require("./domain");
 const { openVault } = require("./vault");
 const { channelService } = require("./channel");
+const { marketService } = require("./market");
 const { registry } = require("./connections");
 const { stockSource } = require("./stock-source");
 const { purchase, ticketDraft, reviewQueue, kinds, aiDraft } = require("./workflow");
@@ -21,6 +22,7 @@ const assets = new Map([
   ["/login/", "index.html"],
   ["/app.js", "app.js"],
   ["/desk.js", "desk.js"],
+  ["/markets.js", "markets.js"],
   ["/desk.css", "desk.css"],
   ["/pdf.mjs", "../node_modules/pdfjs-dist/build/pdf.min.mjs"],
   ["/pdf.worker.mjs", "../node_modules/pdfjs-dist/build/pdf.worker.min.mjs"],
@@ -133,7 +135,8 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
     (origin.startsWith("https:") ? "; Secure" : "");
   const vault = openVault(dir, env);
   const channel = channelService(vault, adapters.channelFetch);
-  const inbox = () => channel.combine(feeds(dir));
+  const markets = marketService(db, vault, env, adapters.marketFetch);
+  const inbox = () => markets.combine(channel.combine(feeds(dir)));
   const queue = reviewQueue(db);
   // Renaming the single administrator must never grant approval privileges.
   const canApprove = !!env.OPS_APPROVER && env.OPS_APPROVER === env.ADMIN_USER;
@@ -204,6 +207,18 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
       if (!post && req.method !== "GET") return json(405, {});
       if (!post && path === "/health") return json(200, { ok: true });
       if (!post && assets.has(path)) return file(join(__dirname, "public", assets.get(path)));
+      if (post && path === "/hooks/market/cafe24") {
+        if (req.headers["content-type"] !== "application/json" || !req.headers["x-market-signature"])
+          return json(403, {});
+        let raw = "";
+        req.setEncoding("utf8");
+        for await (const chunk of req) {
+          raw += chunk;
+          if (raw.length > 2097152) return json(413, {});
+        }
+        const status = markets.receive(raw, req.headers["x-market-signature"]);
+        return json(status, status === 200 ? markets.lease(raw) : {});
+      }
       if (post && path.split("?")[0] === "/hooks/channel") {
         const token =
           req.headers["x-channel-hook-token"] || new URL(path, "https://localhost").searchParams.get("token");
@@ -308,7 +323,19 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
       }
       if (post && path === "/api/credentials") {
         const result = vault.save(body);
+        if (result === 200 && /^(smart|cafe24|coupang)_/.test(body.slot))
+          markets.sync(body.slot).catch(() => {});
         return json(result, { ok: result === 200 });
+      }
+      if (post && path === "/api/market/sync") {
+        await markets.sync();
+        return json(200, { ok: true });
+      }
+      if (post && ["/api/market/prepare", "/api/market/confirm"].includes(path)) {
+        const result = path.endsWith("/prepare")
+          ? markets.prepare(body, sid)
+          : await markets.confirm(body, sid, validSession);
+        return json(result.status, result.body || {});
       }
       if (post && path === "/api/channel/sync") {
         if (!vault.enabled || !vault.status("channel").configured) return json(409, {});
@@ -422,7 +449,7 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
       if (!post && path === "/api/dashboard") {
         await stockFeed.refresh();
         const store = config(),
-          { tickets, orders, inbound, receiptsLinked, channelState } = inbox();
+          { tickets, orders, inbound, receiptsLinked, channelState, market } = inbox();
         const stock = snapshot(),
           inv = inventory(stock, store, inbound);
         const sources = stock.sources;
@@ -463,6 +490,7 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
           ordersLinked: orders !== null,
           connections: registry(env, vault),
           channelState,
+          market,
           sources,
           legacy: stock.legacy,
           complete: stock.complete,
@@ -482,7 +510,9 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
       json(500, { error: "데이터 또는 저장소 상태를 확인해 주세요." });
     }
   });
+  if (production || adapters.marketFetch) server.once("listening", () => markets.start());
   server.on("close", () => {
+    markets.close();
     channel.close();
     vault.close();
     db.close();

@@ -200,4 +200,4 @@ function channelService(vault, request) {
     },
   };
 }
-module.exports = { channelService, pull, normalize };
+module.exports = { channelService, pull, normalize, mask, category };

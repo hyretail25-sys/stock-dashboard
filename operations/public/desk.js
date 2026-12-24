@@ -278,7 +278,7 @@ function waitTime(t) {
       60000,
   );
   return !Number.isFinite(m)
-    ? t.at
+    ? t.at || "—"
     : m <= 0
       ? "방금"
       : m < 60
@@ -295,15 +295,19 @@ function selectedTicket() {
 }
 function cs() {
   const all = d.tickets || [],
-    tabs = ["전체", "채널톡", "판매처 Q&A", "보류"];
+    claims = marketMode === "claims",
+    tabs = claims ? ["전체", "취소", "반품", "교환", "환불"] : ["전체", "채널톡", "판매처", "보류"];
   const items = all.filter(
     (t) =>
-      inboxFilter === "전체" ||
-      (inboxFilter === "보류"
-        ? t.held
-        : inboxFilter === "채널톡"
-          ? t.account === "channel"
-          : t.account !== "channel"),
+      (t.type === "claim") === claims &&
+      (claims
+          ? inboxFilter === "전체" || inboxFilter === t.kind || (inboxFilter === "환불" && t.refund)
+        : inboxFilter === "전체" ||
+          (inboxFilter === "보류"
+            ? t.held
+            : inboxFilter === "채널톡"
+              ? t.account === "channel"
+              : t.account !== "channel")),
   );
   const t = items.find((x) => ticker(x) === selection) || items[0];
   selection = t ? ticker(t) : "";
@@ -311,17 +315,20 @@ function cs() {
   const channel = d.connections.accounts.find((a) => a.id === "channel");
   const messages = t?.messages?.length ? t.messages : t ? [t] : [];
   const source = t && d.connections.accounts.find((a) => a.id === t.account);
-  return `<div class="switcher">${["문의 목록", "대화", "주문 정보"].map((n, i) => action(n, "pane:" + ["queue", "chat", "info"][i], ["queue", "chat", "info"][i] === pane ? "picked" : "")).join("")}</div>
+  return (
+    marketBar() +
+    `<div class="switcher">${[claims ? "요청 목록" : "문의 목록", claims ? "요청 내용" : "대화", "주문 정보"].map((n, i) => action(n, "pane:" + ["queue", "chat", "info"][i], ["queue", "chat", "info"][i] === pane ? "picked" : "")).join("")}</div>
  <section class="desk panel" data-pane="${pane}">
- <div class="queue"><div class="paneTitle"><h2>문의 목록 ${countTag(items.length)}</h2>${channel.configured && d.connections.unlocked ? btn(icon("refresh") + "가져오기", "sync", "link") : go("settings", "연동 설정")}</div>
+ <div class="queue"><div class="paneTitle"><h2>${claims ? "요청 목록" : "문의 목록"} ${(claims ? d.market.accounts.some((a) => a.full || a.partial) : d.tickets) || items.length ? countTag(items.length) : ""}</h2>${!claims && channel.configured && d.connections.unlocked ? btn(icon("refresh") + "가져오기", "sync", "link") : go("settings", "연동 설정")}</div>
  <div class="tabs">${tabs.map((n) => action(n, "inbox:" + n, n === inboxFilter ? "picked" : "")).join("")}</div>
- <div class="tickets">${items.map((x) => action(`<div class="qmeta">${chip(channelName(x), x.account === "channel" ? "violet" : "")}<b>${esc(x.kind)}</b>${x.held ? chip("보류", "amber") : x.queued ? chip("승인 대기", "green") : x.priority === "urgent" ? chip("긴급", "red") : ""}<time data-wait="${all.indexOf(x)}">${esc(waitTime(x))}</time></div><span class="excerpt">${esc(x.text)}</span>`, "ticket:" + all.indexOf(x), "ticket" + (x === t ? " chosen" : ""))).join("") || empty("cs", d.tickets ? "표시할 문의가 없습니다" : "문의 채널 연결 필요", d.tickets ? "다른 분류를 선택해 보세요." : "채널톡과 판매처 Q&A를 연결하세요.")}</div>
+ <div class="tickets">${items.map((x) => action(`<div class="qmeta">${chip(channelName(x), x.account === "channel" ? "violet" : "")}<b>${esc(x.type === "claim" ? x.state : x.kind)}</b>${x.state === "답변 완료" ? chip("완료", "green") : x.held ? chip("보류", "amber") : x.queued ? chip("승인 대기", "green") : x.priority === "urgent" ? chip("긴급", "red") : ""}<time data-wait="${all.indexOf(x)}">${esc(waitTime(x))}</time></div><span class="excerpt">${esc((x.market ? (d.market.accounts.find((a) => a.id === x.account)?.name || "") + " · " : "") + x.text)}</span>`, "ticket:" + all.indexOf(x), "ticket" + (x === t ? " chosen" : ""))).join("") || (claims ? empty("cs", d.market.accounts.some((a) => a.full || a.partial) ? "표시할 요청이 없습니다" : "판매처 연결 필요", "연동·설정에서 판매처별 조회 상태를 확인하세요.") : empty("cs", d.tickets ? "표시할 문의가 없습니다" : "문의 채널 연결 필요", d.tickets ? "다른 분류를 선택해 보세요." : "채널톡과 판매처 Q&A를 연결하세요."))}</div>
  ${action(glyph("thread") + "채널톡 상담 메뉴" + icon("chev"), "flowmodal", "flowlink")}</div>
- <div class="chat"><div class="paneTitle"><h2>${t ? esc(t.kind) + " 문의" : "대화"}</h2>${t ? chip(source?.name || t.channel, "violet") : ""}</div>
+ <div class="chat"><div class="paneTitle"><h2>${t ? esc(t.type === "claim" ? t.state : t.kind + " 문의") : "대화"}</h2>${t ? chip(source?.vendor || source?.name || t.channel, "violet") : ""}</div>
  <div class="timeline">${t ? `<div class="dateline">${esc(t.at.slice(0, 10).replaceAll("-", ". "))}</div>${messages.map((m) => `<div class="turn ${m.role === "manager" ? "mine" : ""}"><small>${m.role === "manager" ? "상담사" : "고객"} · ${esc(m.at.slice(11, 16))}</small><div>${esc(m.text)}</div></div>`).join("")}` : empty("cs", "선택한 대화가 없습니다", "문의 목록에서 대화를 선택하세요.")}</div>
  <div id="compose">${composer()}</div></div>
  <div class="info"><div class="paneTitle"><h2>주문 정보</h2>${action(icon("search") + "조회", "searchOrder", "link")}</div><div id="orderinfo">${orderInfo(t)}</div>
- <section class="past"><h3>과거 문의 ${countTag(t?.history?.length || 0)}</h3>${t?.history?.map((m) => `<div><small>${esc(m.at.slice(0, 10))} · ${esc(m.kind)}</small><p>${esc(m.text)}</p></div>`).join("") || "<p>연결된 이전 문의가 없습니다.</p>"}</section></div></section>`;
+ <section class="past"><h3>과거 문의 ${countTag(t?.history?.length || 0)}</h3>${t?.history?.map((m) => `<div><small>${esc(m.at.slice(0, 10))} · ${esc(m.kind)}</small><p>${esc(m.text)}</p></div>`).join("") || "<p>연결된 이전 문의가 없습니다.</p>"}</section></div></section>`
+  );
 }
 function orderInfo(t, r) {
   const o = r?.order;
@@ -335,10 +342,13 @@ function orderInfo(t, r) {
   return `<div class="shipment">${glyph("truck")}<b>이지어드민</b>${chip(o?.state || (r?.matchCount > 1 ? "주문 확인 필요" : r ? "주문 없음" : "조회 전"), o?.state ? "green" : "")}</div><dl>${fields.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v || "—")}</dd></div>`).join("")}</dl>`;
 }
 function composer(t, r) {
+  if (t?.market && t.state === "답변 완료")
+    return '<div class="market-tools"><small>답변 완료 · 중복 발송 방지</small></div>';
+  if (t?.type === "claim") return marketTools(t);
   return `<div class="draft"><div class="drafttitle">${glyph("spark")}<b>AI 답변 초안</b><span id="queued">${r?.saved ? "승인 대기" : r?.review ? "승인 필요" : ""}</span>${r?.canAI ? action("생성", "gen", "link") : ""}</div>
  <textarea id="message" aria-label="답변 초안" maxlength="4000" ${r ? "readonly" : "disabled"} placeholder="${r ? "수정을 눌러 답변을 작성하세요." : "문의를 선택하면 초안이 표시됩니다."}">${esc(r ? (edits.get(r.revision) ?? r.saved?.message ?? r.message) : "")}</textarea>
- <div class="replybar">${r ? action(glyph("edit") + "수정", "draftedit", "edit") + action(t.held ? "보류 해제" : "보류", "hold", "edit") + action("승인 요청", "review", "primary") : ""}<button disabled class="btn" title="발송 잠김">${glyph("send")}바로 발송</button></div></div>
- <small class="safety">${icon("lock")} ${r?.canAI ? "AI 생성 가능" : "기본 답변 사용"} · 발송 잠김</small>`;
+ <div class="replybar">${r ? action(glyph("edit") + "수정", "draftedit", "edit") + action(t.held ? "보류 해제" : "보류", "hold", "edit") + action("승인 요청", "review", "primary") : ""}${t?.market ? "" : `<button disabled class="btn" title="발송 잠김">${glyph("send")}바로 발송</button>`}</div></div>
+ <small class="safety">${icon("lock")} ${r?.canAI ? "AI 생성 가능" : "기본 답변 사용"} · ${t?.market ? "자동 발송 안 함" : "발송 잠김"}</small>`;
 }
 async function hydrateReply() {
   const t = selectedTicket(),
@@ -348,7 +358,8 @@ async function hydrateReply() {
     r = await api("reply", key);
   if (!r || seq !== replySeq || page() !== "cs") return;
   review = { ...key, revision: r.revision };
-  $("#compose").innerHTML = composer(t, r);
+  $("#compose").innerHTML =
+    composer(t, r) + (t.type === "claim" || t.state === "답변 완료" ? "" : marketTools(t));
   $("#orderinfo").innerHTML = orderInfo(t, r);
   $(".timeline").scrollTop = $(".timeline").scrollHeight;
 }
@@ -359,6 +370,25 @@ document.addEventListener("click", async (e) => {
     ctx = review;
   try {
     switch (cmd) {
+      case "marketMode":
+        marketMode = v;
+        inboxFilter = "전체";
+        selection = "";
+        pane = "queue";
+        return render();
+      case "marketSync":
+        button.disabled = true;
+        if (await api("market/sync", {})) {
+          await load();
+          notice(
+            d.market.accounts.some((a) => a.at)
+              ? "판매처 수집 상태를 확인했습니다."
+              : "먼저 판매처 인증 정보를 등록해 주세요.",
+          );
+        }
+        return;
+      case "marketDo":
+        return marketDialog(v);
       case "scope":
         scope = v;
         filter = "전체";

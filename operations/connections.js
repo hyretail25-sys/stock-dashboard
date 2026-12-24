@@ -25,17 +25,25 @@ const stores = {
     "HY바이오헬스케어",
     "봄따라",
     "바이오펜사",
-    "누브릭",
+    "11번째 매장 미확정",
   ],
   coupang: ["주식회사 한양리테일", "한양리테일"],
 };
 const platforms = { cafe24: "카페24", smart: "스마트스토어", coupang: "쿠팡" };
+const lastStore = process.env.CONNECT_SMART_11_NAME?.trim();
+const normalized = (s) => s.normalize("NFKC").replace(/\s/g, "").toLowerCase();
+const verifiedName =
+  !!lastStore &&
+  lastStore.length <= 60 &&
+  !["공쥬샵", "공주샵", ...stores.smart].some((n) => normalized(n) === normalized(lastStore));
+if (verifiedName) stores.smart[10] = lastStore;
 const slots = Object.entries(stores).flatMap(([platform, names]) =>
   names.map((name, i) => ({
     id: platform + "_" + String(i + 1).padStart(2, "0"),
     group: platforms[platform],
     name,
-    hold: platform === "smart" && i === 10,
+    hold: platform === "smart" && i === 10 && !verifiedName,
+    ...(platform === "coupang" ? { vendor: ["A00436894", "A01302162"][i] } : {}),
   })),
 );
 const extra = [
@@ -75,7 +83,11 @@ for (const site of warehouses)
 for (const s of slots.filter((s) => !s.hold)) {
   const base = "CONNECT_" + s.id.toUpperCase();
   credentialSpecs.set(s.id, {
-    labels: ["계정 또는 API 아이디", "비밀번호 또는 API Secret"],
+    labels: s.vendor
+      ? ["Access Key", "Secret Key"]
+      : s.id.startsWith("smart_")
+        ? ["애플리케이션 ID", "애플리케이션 시크릿"]
+        : ["몰 ID", "OAuth 액세스 토큰"],
     keys: [base + "_ID", base + "_SECRET"],
   });
 }
@@ -126,4 +138,13 @@ function allowedTicket(t) {
     (!t.type || ["qa", "qna", "Q&A"].includes(t.type))
   );
 }
-module.exports = { warehouses, registry, loginKeys, accounts, connectedIds, credentialSpecs, allowedTicket };
+module.exports = {
+  warehouses,
+  registry,
+  loginKeys,
+  accounts,
+  connectedIds,
+  credentialSpecs,
+  allowedTicket,
+  slots,
+};

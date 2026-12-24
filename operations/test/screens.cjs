@@ -198,6 +198,12 @@ function fixture() {
       for (const view of ["home", "cs", "po", "stock", "settings"]) {
         await nav(view);
         await snap(view);
+        if (view === "cs") {
+          await act("marketMode:claims");
+          await snap("claims");
+          assert.equal(await p.locator(".tabs button").count(), 5);
+          await act("marketMode:questions");
+        }
         if (view === "settings") {
           await p.click("[data-act=admin-account]");
           await snap("account");

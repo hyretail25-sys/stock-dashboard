@@ -17,7 +17,7 @@ CMD ["node","operations/collect.js"]
 FROM base AS web
 COPY data.json ingredients.json suppliers.json ./
 COPY logos/ ./logos/
-COPY operations/stock-source.js operations/server.js operations/channel.js operations/documents.js operations/workflow.js operations/NanumGothic* ./operations/
+COPY operations/stock-source.js operations/server.js operations/channel.js operations/market.js operations/market-api.js operations/documents.js operations/workflow.js operations/NanumGothic* ./operations/
 COPY operations/public/ ./operations/public/
 COPY operations/photos/ ./operations/photos/
 USER node
