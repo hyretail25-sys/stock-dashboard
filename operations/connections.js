@@ -1,5 +1,5 @@
 "use strict";
-const warehouses = ["dnslogis", "herelogis"];
+const warehouses = Object.freeze(["dnslogis"]);
 const roles = { stock: "재고", po: "발주", cs: "CS" };
 const stores = {
   cafe24: [
@@ -25,7 +25,7 @@ const stores = {
     "HY바이오헬스케어",
     "봄따라",
     "바이오펜사",
-    "누브릭",
+    "11번째 매장 미확정",
   ],
   coupang: ["주식회사 한양리테일", "한양리테일"],
 };
@@ -82,8 +82,7 @@ for (const site of warehouses)
     });
 for (const s of slots.filter((s) => !s.hold)) {
   const base = "CONNECT_" + s.id.toUpperCase();
-  // Existing IDs are web logins. No market client may resolve them as API credentials.
-  credentialSpecs.set(s.id, { labels: ["로그인 아이디", "비밀번호"], keys: [] });
+  // The original Desk slots contain web logins. Only dedicated API slots can power requests.
   credentialSpecs.set("api_" + s.id, {
     labels: s.vendor
       ? ["Access Key", "Secret Key"]
@@ -93,6 +92,21 @@ for (const s of slots.filter((s) => !s.hold)) {
     keys: [base + "_ID", base + "_SECRET"],
   });
 }
+const loginSlots = [
+  ...slots.filter((s) => !s.hold).map(({ id, group, name }) => ({ id, group, name })),
+  { id: "login_nubric_alt", group: "스마트스토어", name: "누브릭 · 추가 계정" },
+  { id: "login_toss", group: "기타 판매처", name: "토스" },
+  { id: "login_naverpay", group: "기타 판매처", name: "네이버페이 · 백년뒤앤 / 루메네르 / 키르메스" },
+  { id: "login_playauto", group: "기타 판매처", name: "플레이오토" },
+  ...["백년뒤앤", "키르메스", "아이뮨랩", "핀나이트랩"].map((name, i) => ({
+    id: "login_partner_0" + (i + 1),
+    group: "쇼핑파트너센터",
+    name,
+  })),
+  { id: "login_dnslogis_a", group: "물류 업무 확인", name: "dnslogis · 발주 시트 2행" },
+  { id: "login_dnslogis_b", group: "물류 업무 확인", name: "dnslogis · 발주 시트 4행" },
+];
+for (const { id } of loginSlots) credentialSpecs.set(id, { labels: ["로그인 아이디", "비밀번호"], keys: [] });
 function registry(env, vault) {
   function metadata(id) {
     const spec = credentialSpecs.get(id);
@@ -104,6 +118,7 @@ function registry(env, vault) {
     unlocked: !!vault?.enabled,
     hook: metadata("channel_hook"),
     marketApi: slots.filter((s) => !s.hold).map((s) => ({ ...s, ...metadata("api_" + s.id) })),
+    logins: loginSlots.map(({ id, group, name }) => ({ group, name, ...metadata(id) })),
     logistics: warehouses.map((site) => ({
       site,
       roles: Object.entries(roles).map(([role, name]) => ({
@@ -117,7 +132,7 @@ function registry(env, vault) {
       if (a.hold) return { ...a, configured: false };
       if (legacy && a.id !== "channel" && a.id !== "naver_mail")
         return { ...a, configured: true, managed: true, state: "환경변수" };
-      return { ...a, ...metadata(a.id) };
+      return { ...a, ...metadata(slots.includes(a) ? "api_" + a.id : a.id) };
     }),
   };
 }

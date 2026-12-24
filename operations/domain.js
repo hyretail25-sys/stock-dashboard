@@ -49,7 +49,10 @@ function feeds(dir) {
     if (!existsSync(path)) return null;
     const data = read(path);
     check(Array.isArray(data));
-    return data;
+    // Filter historical imports in memory only. Unassigned legacy records remain unassigned.
+    const visible = data.filter((row) => !row?.site || warehouses.includes(field(row.site)));
+    // Archived records alone do not establish a current connection or a zero receipt count.
+    return data.length && !visible.length ? null : visible;
   };
 
   function source(obj) {

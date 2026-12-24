@@ -5,6 +5,19 @@ const { read, validate, check } = require("./domain");
 const { warehouses } = require("./connections");
 const stockPath = (dir, site) => join(dir, "stock-" + site + ".json");
 const failurePath = (dir, site) => join(dir, "failed-" + site);
+// A mixed snapshot may already include quantities from an inactive site. Never reassign it.
+function allowedSnapshot(data) {
+  const active = (x) => !x.site || warehouses.includes(x.site);
+  return (
+    active(data) &&
+    data.products.every(
+      (p) =>
+        active(p) &&
+        (!p.code.includes("__") || warehouses.includes(p.code.split("__")[0])) &&
+        (!p.parts || p.parts.every(active)),
+    )
+  );
+}
 function loadStock(dir, root, fallback) {
   const statuses = warehouses.map((site) => {
     const path = stockPath(dir, site);
@@ -12,7 +25,7 @@ function loadStock(dir, root, fallback) {
     if (!existsSync(path)) return { site, failed };
     try {
       const data = validate(read(path));
-      check(data.site === site);
+      check(data.site === site && allowedSnapshot(data));
       return { site, failed, updatedAt: data.updatedAt, count: data.products.length, data };
     } catch {
       return { site, failed: true };
@@ -22,8 +35,14 @@ function loadStock(dir, root, fallback) {
   const sources = statuses.map(({ data, ...s }) => s);
   if (!live.length) {
     const local = join(dir, "data.json");
-    const privateFile = existsSync(local);
-    const data = privateFile ? read(local) : fallback || read(join(root, "data.json"));
+    const candidate = existsSync(local) ? read(local) : null;
+    const privateFile = !!candidate && allowedSnapshot(candidate);
+    const data = privateFile
+      ? candidate
+      : fallback && allowedSnapshot(fallback)
+        ? fallback
+        : read(join(root, "data.json"));
+    check(allowedSnapshot(data));
     return { ...validate(data), privateFile, sources, legacy: true, complete: false, aligned: true };
   }
   const path = join(dir, "sku-map.json");
@@ -71,7 +90,7 @@ function loadStock(dir, root, fallback) {
     aligned,
     unmapped,
     legacy: false,
-    complete: live.length === 2 && aligned && !statuses.some((s) => s.failed),
+    complete: live.length === warehouses.length && aligned && !statuses.some((s) => s.failed),
   };
 }
-module.exports = { stockPath, failurePath, loadStock };
+module.exports = { allowedSnapshot, stockPath, failurePath, loadStock };

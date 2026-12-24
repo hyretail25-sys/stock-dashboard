@@ -102,9 +102,10 @@ function fixture() {
   ]);
   put("purchases", [
     { site, code: "02966", po: "QA-028", qty: 20, due: "2026-12-23", supplier: "한빛바이오" },
-    { site: "herelogis", code: "02973", po: "QA-029", qty: 40, due: "2026-12-21", supplier: "온유헬스케어" },
+    { site: "herelogis", code: "02973", po: "ARCHIVED-PO", qty: 28, due: "2026-12-20" },
+    { site, code: "02973", po: "QA-029", qty: 40, due: "2026-12-21", supplier: "온유헬스케어" },
   ]);
-  put("receipts", [{ site: "herelogis", code: "02973", po: "QA-029", id: "qa-in", qty: 30 }]);
+  put("receipts", [{ site, code: "02973", po: "QA-029", id: "qa-in", qty: 30 }]);
 }
 (async () => {
   server.listen(36875, "127.0.0.1");
@@ -149,6 +150,13 @@ function fixture() {
       await p.waitForTimeout(250);
       const result = await p.evaluate(() => {
         const problems = [];
+        if (/히어로지스|herelogis|ARCHIVED-PO/i.test(document.body.innerText))
+          problems.push("inactive warehouse");
+        if (
+          document.querySelector(".login-directory") &&
+          document.querySelectorAll(".login-directory .filters button").length !== 6
+        )
+          problems.push("login groups");
         if (document.documentElement.scrollWidth > innerWidth) problems.push("page");
         const visible = (el) => el.clientWidth > 0 && el.clientHeight > 0;
         const root = document.querySelector("dialog[open]") || document;

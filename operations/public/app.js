@@ -118,6 +118,7 @@ async function api(path, body) {
   return res.json();
 }
 function login() {
+  loginGroup = "카페24";
   resetReseller();
   marketMode = "questions";
   edits.clear();
@@ -158,7 +159,7 @@ function ring(r) {
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 function chart() {
   if (!d.aligned)
-    return `<section class="panel">${empty("clock", "판매량 합산 대기", "두 물류사의 재고 기준일이 다릅니다.")}</section>`;
+    return `<section class="panel">${empty("clock", "판매량 확인 대기", "재고 기준일을 확인해 주세요.")}</section>`;
   const prev = d.daily.slice(0, 7),
     now = d.daily.slice(7);
   const max = Math.max(1, ...d.daily),
@@ -314,6 +315,7 @@ function settings() {
     `<section class="panel admin-card"><i>${icon("lock")}</i>
       <div><h2>관리자 계정 · 비밀번호 변경</h2><p>현재 계정 <b>${esc(d.user)}</b></p></div>
       ${btn("변경", "admin-account")}</section>` +
+    loginDirectory() +
     resellerSettings() +
     noticeTemplates() +
     directory() +
@@ -435,6 +437,11 @@ document.addEventListener("click", async (e) => {
     }
     if (key === "item") product(v);
     if (key === "supplier") supplierForm(v);
+    if (key === "loginGroup") {
+      loginGroup = v;
+      $(".login-directory").outerHTML = loginDirectory();
+      return;
+    }
     if (key === "slots") {
       slotGroup = v;
       render();
@@ -591,19 +598,13 @@ load().catch((e) => {
 });
 
 function siteName(site) {
-  return site === "herelogis" ? "히어로지스" : site === "dnslogis" ? "dnslogis" : "기존 자료";
+  return site === "dnslogis" ? "dnslogis" : "기존 자료";
 }
 function sources() {
-  const state = d.legacy
-    ? sourceName()
-    : !d.aligned
-      ? "기준일 다름"
-      : d.complete
-        ? "두 곳 확인"
-        : "일부만 확인";
-  return `<section class="panel sources"><div class="heading"><h2>물류사별 재고</h2>${chip(state, d.complete || (d.stockSource.checked && !d.stockSource.failed) ? "green" : "amber")}</div>
+  const state = d.legacy ? sourceName() : d.complete ? "재고 확인" : "최근 조회 확인 필요";
+  return `<section class="panel sources"><div class="heading"><h2>재고 출처</h2>${chip(state, d.complete || (d.stockSource.checked && !d.stockSource.failed) ? "green" : "amber")}</div>
     ${d.stockSource.checked ? "<p>기존 재고 확인 시각 " + new Date(d.stockSource.checked).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) + "</p>" : ""}<div class="grid">${d.sources.map((x) => `<div class="warehouse"><i class="violet">${icon("stock")}</i><div><b>${siteName(x.site)}</b><small>${x.updatedAt ? esc(x.updatedAt) + " · " + x.count + "종" : "재고 내역 없음"}</small></div>${chip(x.failed ? "조회 실패" : x.updatedAt ? "내역 확인" : "연결 필요", x.failed ? "red" : x.updatedAt ? "green" : "")}</div>`).join("")}</div>
-    <p>${d.legacy ? (d.stockSource.failed ? "기존 재고 조회에 실패해 마지막 자료를 표시합니다." : "기존 재고는 물류사별 자료와 중복 합산하지 않습니다.") : d.aligned ? "연결이 확인된 상품만 합산합니다. 미연결 " + d.unmapped + "종은 물류사별로 표시합니다." : "기준일이 달라 상품과 판매량 합산을 보류했습니다."}</p></section>`;
+    <p>${d.legacy ? (d.stockSource.failed ? "기존 재고 조회에 실패해 마지막 자료를 표시합니다." : "기존 대시보드 자료는 dnslogis 연동 여부와 별개입니다.") : "상품 코드가 매칭되지 않은 " + d.unmapped + "종은 dnslogis 코드로 표시합니다."}</p></section>`;
 }
 const flowSteps = [
   {
@@ -635,24 +636,34 @@ function credentialList() {
     d.connections.hook,
     ...d.connections.accounts,
     ...d.connections.marketApi,
+    ...d.connections.logins,
     ...d.connections.logistics.flatMap((x) =>
       x.roles.map((r) => ({ ...r, name: siteName(x.site) + " · " + r.name })),
     ),
   ];
 }
 function credentialControl(a) {
-  if (a.hold) return chip("중복 확인 필요", "amber");
-  const status = a.managed
-    ? a.configured
-      ? "서버 관리"
-      : "입력 미완료"
-    : a.configured
-      ? "저장 완료"
-      : a.rev
-        ? "잠김"
-        : a.slot
-          ? "미등록"
-          : "연결 필요";
+  if (a.hold) return chip("매장명 확인", "amber");
+  if (d.market.accounts.some((m) => m.id === a.id && m.relay))
+    return (
+      '<div class="secretbuttons">' +
+      chip("기존 OAuth", "violet") +
+      (a.writable ? btn("직접 연결", "vault:" + a.slot, "btn") : "") +
+      "</div>"
+    );
+  const status = a.idOnly
+    ? "비밀번호 필요"
+    : a.managed
+      ? a.configured
+        ? "서버 관리"
+        : "입력 미완료"
+      : a.configured
+        ? "저장 완료"
+        : a.rev
+          ? "잠김"
+          : a.slot
+            ? "미등록"
+            : "연결 필요";
   const state = chip(status, a.configured ? "green" : a.rev || a.managed ? "amber" : "");
   if (!a.slot || a.managed) return state;
   return `<div class="secretbuttons">${state}${btn(a.rev ? "교체" : "입력", "vault:" + a.slot, "btn")}</div>`;
@@ -661,13 +672,15 @@ function credentialForm(id) {
   const a = credentialList().find((x) => x.slot === id);
   if (!a || a.managed) return;
   const name = id === "channel_hook" ? "채널톡 실시간 알림" : a.name;
-  const caption = id.startsWith("api_")
-    ? "CS 자동 조회용 API 인증입니다. 판매처 로그인 비밀번호는 입력하지 마세요."
-    : id === "channel_hook"
-      ? "API Secret과 다른 32자 이상의 무작위 웹훅 전용 토큰을 사용하세요."
-      : id === "channel"
-        ? "채널톡 API 키 관리에서 발급받은 두 값을 입력하세요."
-        : "계정 정보는 이 연결에만 사용됩니다.";
+  const caption = d.connections.logins.some((x) => x.slot === id)
+    ? "아이디와 비밀번호를 함께 입력하세요. 암호화해 보관하며 판매처 API 인증과 분리합니다."
+    : id.startsWith("api_")
+      ? "CS 자동 조회용 API 인증입니다. 판매처 로그인 비밀번호는 입력하지 마세요."
+      : id === "channel_hook"
+        ? "API Secret과 다른 32자 이상의 무작위 웹훅 전용 토큰을 사용하세요."
+        : id === "channel"
+          ? "채널톡 API 키 관리에서 발급받은 두 값을 입력하세요."
+          : "계정 정보는 이 연결에만 사용됩니다.";
   show(
     esc(name) + " · " + (a.rev ? "인증 정보 교체" : "인증 정보 입력"),
     `
@@ -679,8 +692,31 @@ function credentialForm(id) {
     <button class="primary" ${a.writable ? "" : "disabled"}>${icon("lock")}암호화 저장</button></form>`,
   );
 }
+let loginGroup = "카페24";
+function loginDirectory() {
+  const dnsCs = d.connections.logistics[0].roles.find((r) => r.role === "cs");
+  const rows = [
+    ...d.connections.logins.map((a) => (a.group === "물류 업무 확인" ? { ...a, group: "dnslogis" } : a)),
+    { ...dnsCs, name: "dnslogis · CS", group: "dnslogis" },
+  ];
+  const pairs = rows.filter((a) => a.configured && !a.managed).length;
+  const unfinished = rows.filter((a) => a.idOnly).length;
+  const missing = rows.filter((a) => !a.rev && !a.managed).length;
+  const groups = [...new Set(rows.map((r) => r.group))];
+  const total = (list) => list.filter((r) => r.configured && !r.managed).length + " / " + list.length;
+  const active = rows.filter((r) => r.group === loginGroup);
+  return `<section class="panel login-directory">
+    <div class="heading"><h2>로그인 계정</h2>${chip(d.connections.unlocked ? "암호화 저장 " + pairs + "건" : "보관함 잠김", d.connections.unlocked ? "green" : "amber")}</div>
+    <div class="login-overview">${d.connections.unlocked ? "<span>아이디만 저장 <b>" + unfinished + "건</b></span>" : ""}<span>미등록 <b>${missing}건</b></span><span>판매처 API 인증은 별도입니다.</span></div>
+    <div class="filters">${groups.map((g) => btn(esc(g) + " " + total(rows.filter((r) => r.group === g)), "loginGroup:" + g, g === loginGroup ? "selected" : "")).join("")}</div>
+    <div class="accountlist">${active.map((a) => `<div class="account"><div><b>${esc(a.name)}</b><small>${a.configured ? "••••••••" : a.idOnly ? "아이디만 저장" : a.rev ? "보관함 잠김" : "아이디 · 비밀번호"}</small></div>${credentialControl(a)}</div>`).join("")}</div>
+    ${loginGroup === "dnslogis" ? "<p>발주 시트 2행과 4행은 업무 구분 전까지 자동 조회에 사용하지 않습니다. CS 계정은 아래 이지어드민 설정과 같습니다.</p>" : ""}
+    ${loginGroup === "스마트스토어" ? "<p>누브릭의 두 번째 로그인은 같은 매장의 추가 계정으로 보관합니다.</p>" : ""}
+    </section>`;
+}
 function directory() {
-  const { logistics, accounts, hook, unlocked } = d.connections;
+  const { logistics, hook, unlocked } = d.connections;
+  const accounts = d.connections.accounts.filter((a) => !a.hold);
   const core = accounts.filter((a) => ["channel", "naver_mail"].includes(a.id));
   const groups = [...new Set(accounts.filter((a) => !core.includes(a)).map((a) => a.group))];
   const selected = groups.includes(slotGroup) ? slotGroup : groups[0];
@@ -698,12 +734,12 @@ function directory() {
     <p>${icon("lock")} ${unlocked ? "계정 정보는 암호화해 저장하며 다시 표시하지 않습니다." : "관리자가 보관함을 열면 계정 정보를 저장할 수 있습니다."} ‘서버 관리’ 계정은 관리자에게 변경을 요청하세요.</p>
     <div class="policies"><div><b>카카오톡 채널</b>${chip("알림 전용")}<small>알림톡과 쿠폰을 보냅니다.</small></div><div><b>전화 안내</b>${chip("ARS 안내")}<small>채팅과 게시판 이용 방법을 안내합니다.</small></div></div>
     <small>카카오톡과 아톡 설정은 각 서비스에서 변경하세요.</small></section>
-    <section class="panel"><div class="heading"><h2>이지어드민 · 물류사 2곳</h2>${chip("업무별 계정 6개", "violet")}</div>
-    <div class="grid adapters">${logistics.map((x) => `<div class="sitecard"><div class="heading"><h3>${siteName(x.site)}</h3><small>${x.site}</small></div>${x.roles.map((r) => `<div class="pair"><b>${r.name}</b>${credentialControl(r)}</div>`).join("")}</div>`).join("")}</div></section>
-    <section class="panel"><div class="heading"><h2>판매처와 업무 도구</h2>${chip("판매처 계정 23개", "violet")}</div>
+    <section class="panel"><div class="heading"><h2>이지어드민 · ${siteName(logistics[0].site)}</h2>${chip("업무별 계정 " + logistics[0].roles.length + "개", "violet")}</div>
+    <div class="adapters sitecard">${logistics[0].roles.map((r) => `<div class="pair"><b>${r.name}</b>${credentialControl(r)}</div>`).join("")}</div></section>
+    <section class="panel"><div class="heading"><h2>판매처 API와 업무 도구</h2>${chip("판매처 API " + d.connections.marketApi.length + "개", "violet")}</div>
     <div class="filters">${groups.map((g) => btn(g + " " + accounts.filter((a) => a.group === g).length, "slots:" + g, selected === g ? "selected" : "")).join("")}</div>
     <div class="accountlist">${items.map((a) => `<div class="account"><div><b>${esc(a.name)}${a.hold ? " · 추가 계정" : ""}</b>${a.id === "reply_ai" ? "<small>기본 답변으로 초안 작성</small>" : ""}</div>${credentialControl(a)}</div>`).join("")}</div>
-    <p>${selected === "스마트스토어" ? "누브릭 추가 계정은 같은 매장으로 집계합니다." : selected === "기타 판매처" ? "주문과 정산에 사용합니다. CS 인박스에는 표시되지 않습니다." : "자동 조회용 API 인증은 CS 인박스의 연결 현황에서 관리합니다."}</p></section>`;
+    <p>${selected === "스마트스토어" ? "누브릭 추가 로그인은 같은 매장으로 집계합니다." : selected === "기타 판매처" ? "주문과 정산에 사용합니다. CS 인박스에는 표시되지 않습니다." : "CS 인박스의 연결 현황에서 조회 결과를 확인할 수 있습니다."}</p></section>`;
 }
 let slotGroup = "카페24",
   inboxFilter = "전체",

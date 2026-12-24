@@ -1,5 +1,6 @@
 "use strict";
 const { check, kst } = require("./domain");
+const { warehouses } = require("./connections");
 const { chromium } = require("playwright");
 
 function convert(stock, sales) {
@@ -74,6 +75,7 @@ async function grid(page, dates) {
   throw Error("페이지 제한");
 }
 async function readSite(site, id, password) {
+  check(warehouses.includes(site) && id && password);
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ locale: "ko-KR", timezoneId: "Asia/Seoul" });

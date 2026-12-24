@@ -60,23 +60,29 @@ function openVault(dir, env) {
     const provided = keys.map((k) => !!env[k]?.trim());
     const managed = provided.some(Boolean);
     const rev = db.prepare("SELECT rev FROM sealed WHERE slot=?").get(id)?.rev || 0;
-    const configured = managed ? provided.every(Boolean) : !!rev && enabled;
+    // Imported partner logins may contain an ID only. Never return it or treat it as a complete pair.
+    const idOnly =
+      !!rev && enabled && id.startsWith("login_partner_") && decrypt(lookup.get(id)).length === 1;
+    const configured = managed ? provided.every(Boolean) : !!rev && enabled && !idOnly;
     return {
+      idOnly,
       slot: id,
       labels,
       rev,
       configured,
       managed,
       writable: enabled && !managed,
-      state: managed
-        ? configured
-          ? "환경변수"
-          : "설정 미완료"
-        : rev
-          ? enabled
-            ? "암호화 저장"
-            : "잠김"
-          : "설정 대기",
+      state: idOnly
+        ? "비밀번호 필요"
+        : managed
+          ? configured
+            ? "환경변수"
+            : "설정 미완료"
+          : rev
+            ? enabled
+              ? "암호화 저장"
+              : "잠김"
+            : "설정 대기",
     };
   }
   function resolve(id) {

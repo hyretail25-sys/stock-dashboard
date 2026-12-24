@@ -501,7 +501,14 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
         }
         return json(200, {
           ...inv,
-          store,
+          store: {
+            ...store,
+            products: Object.fromEntries(
+              inv.rows
+                .filter((r) => Object.hasOwn(store.products, r.code))
+                .map((r) => [r.code, store.products[r.code]]),
+            ),
+          },
           today: kst(),
           user: admin().username,
           stale: Date.now() - Date.parse(inv.updatedAt.replace(" ", "T") + "+09:00") > 36 * 3600000,

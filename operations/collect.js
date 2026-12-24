@@ -5,10 +5,11 @@ const { mkdirSync, existsSync, writeFileSync, renameSync, rmSync } = require("no
 const { read, validate, check } = require("./domain");
 const { openVault } = require("./vault");
 const { warehouses } = require("./connections");
-const { failurePath, stockPath } = require("./stock");
+const { allowedSnapshot, failurePath, stockPath } = require("./stock");
 function promote(data, dir, site) {
   check(warehouses.includes(site) && site === data.site);
   validate(data);
+  check(allowedSnapshot(data));
   const dest = stockPath(dir, site);
   if (existsSync(dest)) {
     const previous = validate(read(dest));

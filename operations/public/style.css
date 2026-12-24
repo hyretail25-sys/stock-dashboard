@@ -1119,3 +1119,41 @@ dialog .primary,
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.login-overview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  color: #656b7a;
+  font-size: 13px;
+}
+.login-overview b {
+  color: #252a36;
+  margin-left: 3px;
+}
+.login-directory .filters .selected {
+  background: #efefff;
+  color: #5042cc;
+  border-color: #dedbff;
+}
+.login-directory .filters .selected:hover {
+  color: #4034b0;
+}
+.login-directory .account {
+  background: #fff;
+  border: 1px solid #eaecf0;
+  padding: 12px 14px;
+}
+.login-directory .account small {
+  display: block;
+  margin-top: 4px;
+  color: #697386;
+}
+.login-directory .account b {word-break: keep-all;}
+@media(max-width: 760px) {
+  .login-directory .filters {gap: 6px;}
+  .login-directory .filters button {padding: 8px; font-size: 12px;}
+  .login-directory .account {padding: 12px;}
+  .login-directory .account > div:first-child {flex-basis: 100px;}
+  .login-directory .secretbuttons {max-width: 48%;}
+}

@@ -146,6 +146,17 @@ test("auth, same-origin, no file serving, session revocation, optimistic writes"
   const data = await res.json();
   assert.equal(data.rows.length, snapshot.products.length);
   assert.equal(data.tickets, null);
+  assert.deepEqual(
+    data.connections.logistics.map((x) => x.site),
+    ["dnslogis"],
+  );
+  assert.equal(data.connections.logistics[0].roles.length, 3);
+  assert(!JSON.stringify(data).includes("herelogis"));
+  assert.equal(
+    (await request("/api/credentials", { slot: "herelogis_stock", rev: 0, values: [] })).status,
+    403,
+  );
+  assert(!data.connections.logins.some((a) => a.slot.startsWith("api_")));
   assert.ok(!JSON.stringify(data).includes(password));
   const edit = { rev: data.store.rev, type: "settings", weeks: 9, lead: 10 };
   assert.equal((await request("/api/config", edit, "https://example.org")).status, 403);
@@ -168,7 +179,7 @@ test("collector rejects a regressed or incomplete snapshot within each site", (t
     promote({ ...next, updatedAt: "2099-01-01 00:00", products: next.products.slice(1) }, dir, site),
   );
   assert.throws(() => promote({ ...next, updatedAt: "2000-01-01 00:00" }, dir, site));
-  assert.throws(() => promote(next, dir, "herelogis"));
+  assert.throws(() => promote({ ...next, site: "herelogis" }, dir, "herelogis"));
   assert.deepEqual(read(join(dir, "stock-dnslogis.json")), next);
   assert.deepEqual(read(join(root, "data.json")), snapshot);
 });

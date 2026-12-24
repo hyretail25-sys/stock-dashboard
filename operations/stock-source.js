@@ -1,7 +1,7 @@
 "use strict";
 const { join } = require("node:path");
 const { check, field, read, validate } = require("./domain");
-const { loadStock } = require("./stock");
+const { loadStock, allowedSnapshot } = require("./stock");
 const base = "https://hyretail25-sys.github.io/stock-dashboard/";
 const maxBytes = 4 * 1024 * 1024;
 const interval = 15 * 60_000;
@@ -31,7 +31,7 @@ async function download(request, file) {
 }
 function checkedStock(raw) {
   const { updatedAt, products } = validate(raw);
-  check(products.length <= 10000);
+  check(products.length <= 10000 && allowedSnapshot(raw));
   const date = new Date(updatedAt.replace(" ", "T") + ":00Z");
   check(date.toISOString().slice(0, 16).replace("T", " ") === updatedAt);
   check(date.getTime() <= Date.now() + 9 * 3600000 + 5 * 60000);
@@ -81,7 +81,11 @@ function stockSource(db, dir, root, request) {
     checked = 0;
   if (saved) {
     const cache = JSON.parse(saved.payload);
-    if (cache.data.updatedAt >= data.updatedAt && cache.catalog.updatedAt >= catalog.updatedAt) {
+    if (
+      allowedSnapshot(cache.data) &&
+      cache.data.updatedAt >= data.updatedAt &&
+      cache.catalog.updatedAt >= catalog.updatedAt
+    ) {
       ({ data, catalog } = cache);
       checked = saved.checked;
     }

@@ -70,7 +70,7 @@ function sourceName() {
     dashboard: "기존 재고 연동",
     bundled: "기존 재고 파일",
     private: "별도 재고 파일",
-    warehouse: "물류사별 재고",
+    warehouse: "dnslogis 재고",
   }[d.stockSource.kind];
 }
 function stock() {
@@ -167,7 +167,7 @@ function po() {
     .join("");
   const list = groups[stage];
   return `<section class="pipeline panel">${stages}</section>
- <div class="sectionTitle"><div><h2>${["자동 발주 초안", "승인·발송 대기", "발주 완료 · 입고 예정", "입고 수량 확인"][stage]}</h2><small>${stage < 2 ? "공급사별 묶음 · 기본 적정재고 " + d.store.settings.weeks + "주" : "확정 발주번호와 물류사별 입고 이력 기준"}</small></div>${go("settings", "공급사 설정")}</div>
+ <div class="sectionTitle"><div><h2>${["자동 발주 초안", "승인·발송 대기", "발주 완료 · 입고 예정", "입고 수량 확인"][stage]}</h2><small>${stage < 2 ? "공급사별 묶음 · 기본 적정재고 " + d.store.settings.weeks + "주" : "확정 발주번호와 입고 이력 기준"}</small></div>${go("settings", "공급사 설정")}</div>
  <div class="ordercards">${
    list
      .map((g) => {
@@ -340,7 +340,7 @@ function orderInfo(t, r) {
   const fields = [
     ["주문번호", t?.order],
     ["상품", o?.product],
-    ["물류사", o?.site === "herelogis" ? "herelogis" : o?.site],
+    ["물류사", o?.site],
     ["택배사", o?.carrier],
     ["송장번호", o?.tracking],
   ];

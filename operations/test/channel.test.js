@@ -71,22 +71,42 @@ test("admin-only write-only storage, env priority and fail closed on missing or 
   assert.ok(vault.resolve("channel")[1] === values[1]);
   vault.close();
 });
-test("collector reads two separate sealed accounts after restart", async (t) => {
+test("ID-only history stays hidden until replaced by a full partner login", (t) => {
+  const slot = "login_partner_02",
+    spec = credentialSpecs.get(slot),
+    values = [random(), random()];
+  const vault = openVault(folder(t), { OPS_VAULT_KEY: master() });
+  try {
+    credentialSpecs.set(slot, { labels: ["ID"], keys: [] });
+    assert.equal(vault.save({ slot, rev: 0, values: values.slice(0, 1) }), 200);
+    credentialSpecs.set(slot, spec);
+    assert.equal(vault.status(slot).idOnly, true);
+    assert.equal(vault.resolve(slot), null);
+    assert(!JSON.stringify(vault.status(slot)).includes(values[0]));
+    assert.equal(vault.save({ slot, rev: 1, values }), 200);
+    assert.equal(vault.status(slot).idOnly, false);
+    assert.equal(vault.status(slot).configured, true);
+  } finally {
+    credentialSpecs.set(slot, spec);
+    vault.close();
+  }
+});
+test("collector uses only the active sealed account after restart", async (t) => {
   const dir = folder(t),
     env = { OPS_VAULT_KEY: master(), PRIVATE_DIR: dir },
     vault = openVault(dir, env);
-  const credentials = new Map();
-  for (const site of ["dnslogis", "herelogis"]) {
-    const values = [random(), random()];
-    credentials.set(site, values);
-    vault.save({ slot: site + "_stock", rev: 0, values });
-  }
+  const values = [random(), random()];
+  assert.equal(vault.save({ slot: "dnslogis_stock", rev: 0, values }), 200);
+  assert.equal(vault.save({ slot: "herelogis_stock", rev: 0, values }), 403);
   vault.close();
   const result = await collect(env, async (site, a, b) => {
-    assert.ok(a === credentials.get(site)[0] && b === credentials.get(site)[1]);
+    assert.ok(a === values[0] && b === values[1]);
     return { ...read(join(__dirname, "../../data.json")), site };
   });
-  assert.ok(result.every((r) => r.ok));
+  assert.deepEqual(
+    result.map((r) => [r.site, r.ok]),
+    [["dnslogis", true]],
+  );
 });
 test("allow only channel native or known Q&A accounts, not other feeds or forwarded Kakao/phone", (t) => {
   const dir = folder(t);

@@ -24,15 +24,17 @@ function folder(t) {
   return dir;
 }
 const put = (dir, name, body) => fs.writeFileSync(join(dir, name + ".json"), JSON.stringify(body));
-test("6 roles, 23 storefront slots, no secrets or excluded shop, duplicate held", () => {
+test("3 roles, 23 storefront slots, no secrets or excluded shop, duplicate held", () => {
   const env = {},
     secret = randomUUID();
   for (const site of warehouses)
     for (const role of ["stock", "po", "cs"]) for (const k of loginKeys(site, role)) env[k] = secret;
   env.CONNECT_SMART_11 = secret;
   env.CONNECT_CAFE24_01 = secret;
+  assert.deepEqual(warehouses, ["dnslogis"]);
+  assert.throws(() => loginKeys("herelogis", "stock"));
   const r = registry(env);
-  assert.equal(r.logistics.flatMap((l) => l.roles).filter((a) => a.configured).length, 6);
+  assert.equal(r.logistics.flatMap((l) => l.roles).filter((a) => a.configured).length, 3);
   assert.deepEqual(
     ["카페24", "스마트스토어", "쿠팡"].map((g) => r.accounts.filter((a) => a.group === g).length),
     [10, 11, 2],
@@ -42,40 +44,57 @@ test("6 roles, 23 storefront slots, no secrets or excluded shop, duplicate held"
   assert.equal(new Set(r.accounts.map((a) => a.id)).size, r.accounts.length);
   assert.ok(!JSON.stringify(r).includes(secret) && !JSON.stringify(r).includes("공쥬샵"));
 });
-test("dual reader separates duplicate codes, maps verified SKU, preserves failures and does not mix dates", async (t) => {
+test("only dnslogis collected, even when archived credentials and inventory remain", async (t) => {
   const dir = folder(t),
-    env = { PRIVATE_DIR: dir };
-  const secret = randomUUID();
-  for (const site of warehouses) for (const key of loginKeys(site, "stock")) env[key] = site + secret;
-  const data = (site, updatedAt = raw.updatedAt) => ({ site, updatedAt, products: [product] });
-  assert.equal(loadStock(dir, root).legacy, true);
+    secret = randomUUID();
+  const env = { PRIVATE_DIR: dir, EZ_HERELOGIS_STOCK_ID: secret, EZ_HERELOGIS_STOCK_PW: secret };
+  for (const key of loginKeys("dnslogis", "stock")) env[key] = secret;
+  const archived = { site: "herelogis", updatedAt: raw.updatedAt, products: [product] };
+  put(dir, "stock-herelogis", archived);
+  put(dir, "data", archived);
+  assert.deepEqual(loadStock(dir, root).products, raw.products);
   const report = await collect(env, async (site, id, pw) => {
-    assert.equal(id, site + secret);
-    assert.equal(id, pw);
-    return data(site);
+    assert.ok(id === secret && id === pw);
+    return { ...archived, site };
   });
-  assert.ok(report.every((s) => s.ok));
+  assert.deepEqual(report, [{ site: "dnslogis", ok: true, count: 1 }]);
   let x = loadStock(dir, root);
-  assert.equal(x.products.length, 2);
-  assert.equal(x.unmapped, 2);
+  assert.equal(x.unmapped, 1);
+  assert.equal(x.products[0].code, "dnslogis__" + product.code);
   assert.equal(x.complete, true);
-  put(dir, "sku-map", Object.fromEntries(warehouses.map((s) => [s, { [product.code]: product.code }])));
+  put(dir, "sku-map", {
+    dnslogis: { [product.code]: product.code },
+    herelogis: { [product.code]: product.code },
+  });
   x = loadStock(dir, root);
   assert.equal(x.products.length, 1);
-  assert.equal(x.products[0].stock, product.stock * 2);
-  assert.equal(x.products[0].parts.length, 2);
-  const failed = await collect(env, async (s) => {
-    if (s === "dnslogis") throw Error(secret);
-    return data(s, "2099-01-01 00:00");
+  assert.equal(x.products[0].stock, product.stock);
+  assert.equal(x.products[0].code, product.code);
+  assert.equal(x.products[0].parts.length, 1);
+  const failed = await collect(env, async () => {
+    throw Error(secret);
   });
   assert.ok(!JSON.stringify(failed).includes(secret));
-  assert.equal(failed[1].ok, true);
+  assert.equal(failed.length, 1);
   x = loadStock(dir, root);
   assert.equal(x.complete, false);
-  assert.equal(x.aligned, false);
-  assert.equal(x.products.length, 2);
+  assert.equal(x.sources.length, 1);
   assert.equal(x.sources[0].failed, true);
   assert.equal(x.sources[0].updatedAt, raw.updatedAt);
+  for (const name of ["stock-herelogis", "data"]) assert.deepEqual(read(join(dir, name + ".json")), archived);
+  assert(!fs.existsSync(join(dir, "failed-herelogis")));
+});
+test("archived files alone do not imply an active connection or a zero receipt", (t) => {
+  const dir = folder(t);
+  for (const name of ["orders", "purchases", "inbox", "receipts"]) put(dir, name, [{ site: "herelogis" }]);
+  assert.deepEqual(feeds(dir), { tickets: null, orders: null, inbound: null, receiptsLinked: false });
+  put(dir, "purchases", [{ site: "dnslogis", po: "TEST", code: "A", qty: 2, due: "2026-12-31" }]);
+  assert.equal(feeds(dir).inbound[0].received, null);
+  put(dir, "data", {
+    ...raw,
+    products: [{ ...product, parts: [{ site: "dnslogis" }, { site: "herelogis" }] }],
+  });
+  assert.equal(loadStock(dir, root).privateFile, false);
 });
 test("GH conversion is restricted to matching physical product", () => {
   const goods = [
@@ -87,7 +106,7 @@ test("GH conversion is restricted to matching physical product", () => {
   goods[1].name = "다른 물류사 상품";
   assert.equal(convert(goods, sales).length, 2);
 });
-test("same order and receipt IDs at distinct accounts and warehouses cannot collide", (t) => {
+test("archived warehouse orders, receipts, purchases and tickets stay on disk only", (t) => {
   const dir = folder(t);
   const order = {
     channel: "스마트스토어",
@@ -116,6 +135,7 @@ test("same order and receipt IDs at distinct accounts and warehouses cannot coll
   ]);
   put(dir, "inbox", [
     ticket,
+    { ...ticket, site: "herelogis" },
     { ...ticket, account: "widget" },
     { ...ticket, account: "smart_01", channel: "스마트스토어" },
   ]);
@@ -123,24 +143,29 @@ test("same order and receipt IDs at distinct accounts and warehouses cannot coll
   put(
     dir,
     "purchases",
-    warehouses.map((site) => ({ ...p, site })),
+    ["dnslogis", "herelogis"].map((site) => ({ ...p, site })),
   );
   put(
     dir,
     "receipts",
-    warehouses.map((site, i) => ({ ...p, site, id: "one", qty: 1 + i })),
+    ["dnslogis", "herelogis"].map((site, i) => ({ ...p, site, id: "one", qty: 1 + i })),
   );
   const f = feeds(dir);
+  assert.equal(f.orders.length, 2);
+  assert(!JSON.stringify(f).includes("herelogis"));
+  for (const name of ["orders", "inbox", "purchases", "receipts"])
+    assert(read(join(dir, name + ".json")).some((r) => r.site === "herelogis"));
   assert.deepEqual(
     f.inbound.map((i) => i.received),
-    [1, 2],
+    [1],
   );
   assert.deepEqual(
     f.tickets.map((t) => t.account),
     ["channel", "smart_01"],
   );
   assert.equal(ticketDraft(f.tickets[0], f.orders, {}).tracking, "택배 01");
-  assert.equal(ticketDraft({ ...ticket, site: "" }, f.orders, {}).tracking, "");
+  assert.equal(ticketDraft({ ...ticket, site: "" }, f.orders, {}).tracking, "택배 01");
+  assert.equal(ticketDraft(ticket, [...f.orders, { ...order, tracking: "04" }], {}).tracking, "");
   assert.equal(ticketDraft({ ...ticket, kind: "환불" }, f.orders, {}).review, true);
   put(dir, "inbox", [{ ...ticket, account: "smart_11" }]);
   assert.deepEqual(feeds(dir).tickets, []);

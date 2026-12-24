@@ -90,23 +90,45 @@ test("22 distinct stores, unconfigured and excluded stores cannot generate ticke
   assert.equal((await service.confirm({}, "s", () => true)).status, 403);
   assert.equal(service.receive("{}", ""), 403);
 });
-test("web login pairs never trigger marketplace authentication", async (t) => {
+test("seller login values never reach API requests or status, including after restart", async (t) => {
   let calls = 0;
-  const { service, vault, env } = setup(t, () => {
+  const { service, vault, env, tmp } = setup(t, () => {
     calls++;
     throw Error("unexpected");
   });
+  const { registry } = require("../connections");
   const values = [random(), random()];
-  for (const slot of ["cafe24_01", "smart_01", "coupang_01"])
+  for (const slot of [
+    "cafe24_01",
+    "smart_01",
+    "coupang_01",
+    "login_nubric_alt",
+    "login_toss",
+    "login_naverpay",
+    "login_partner_01",
+    "login_dnslogis_a",
+  ]) {
     assert.equal(vault.save({ slot, values, rev: 0 }), 200);
+  }
   await service.sync();
   assert.equal(calls, 0);
-  const info = require("../connections").registry(env, vault);
-  assert.equal(info.marketApi.length, 22);
-  assert(!info.marketApi.some((a) => a.configured));
-  assert(!values.some((s) => JSON.stringify(info).includes(s)));
-  assert.equal(vault.save({ slot: "api_smart_01", values: [random(), random()], rev: 0 }), 200);
-  assert.ok(vault.resolve("api_smart_01")[1] !== values[1] && vault.resolve("smart_01")[1] === values[1]);
+  const reopened = openVault(tmp, env);
+  try {
+    const info = registry(env, reopened);
+    assert.equal(info.logins.filter((x) => x.configured).length, 8);
+    assert(!info.accounts.some((x) => x.configured));
+    assert.equal(info.marketApi.length, 22);
+    assert(!info.marketApi.some((a) => a.configured));
+    assert(!values.some((s) => JSON.stringify(info).includes(s)));
+    assert.equal(reopened.resolve("api_smart_01"), null);
+    assert.ok(reopened.resolve("smart_01")[1] === values[1]);
+    assert.equal(reopened.save({ slot: "api_smart_01", values: [random(), random()], rev: 0 }), 200);
+    assert.ok(reopened.resolve("api_smart_01")[1] !== values[1]);
+    assert.ok(reopened.resolve("smart_01")[1] === values[1]);
+    assert(registry(env, reopened).accounts.find((x) => x.id === "smart_01").configured);
+  } finally {
+    reopened.close();
+  }
 });
 test("signed Cafe24 reads are scoped, encrypted, replay safe and never writable", (t) => {
   const secret = random(),
