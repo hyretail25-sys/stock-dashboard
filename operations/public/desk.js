@@ -50,10 +50,15 @@ function shellHeader(key) {
         : d.tickets
           ? "저장된 문의 기준"
           : "채널 연결 필요"
-      : key === "settings"
-        ? "관리자 전용"
-        : mdDate(d.updatedAt) + " " + d.updatedAt.slice(11) + " 기준";
-  const warn = key === "cs" ? sync.failed : key !== "settings" && (d.stale || (!d.legacy && !d.complete));
+      : key === "reseller"
+        ? "자동 취소 꺼짐"
+        : key === "settings"
+          ? "관리자 전용"
+          : mdDate(d.updatedAt) + " " + d.updatedAt.slice(11) + " 기준";
+  const warn =
+    key === "cs"
+      ? sync.failed
+      : !["settings", "reseller"].includes(key) && (d.stale || (!d.legacy && !d.complete));
   const status = key === "cs" ? "조회 실패" : !d.legacy && !d.complete ? "일부만 확인" : "업데이트 지연";
   return `<header class="topline"><div class="pageTitle"><h1>${pages[key]}</h1>${key === "home" ? `<span class="today">${stamp}</span>` : ""}</div>
  <div class="sync">${warn ? `<span class="signal amber" title="최근 조회 시각을 확인하세요">${status}</span>` : ""}<span class="syncstamp">${esc(info)}</span>

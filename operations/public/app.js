@@ -9,6 +9,7 @@ const esc = (v) =>
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
   );
 const icons = {
+  reseller: "M12 22S4 19 4 12V5l8-3 8 3v7c0 7-8 10-8 10ZM8.5 12l2.25 2.25L15.5 9.5",
   home: "M3 11 12 3l9 8v9H15v-6H9v6H3Z",
   cs: "M5 4h14l3 10v6H2v-6ZM2 14h6l2 3h4l2-3h6",
   po: "M7 5H4v16h16V5h-3M8 3h8v4H8zM8 12h8m-8 4h5",
@@ -35,6 +36,7 @@ const pages = {
   po: "발주 관리",
   stock: "재고 현황",
   settings: "연동·설정",
+  reseller: "리셀러 관리",
 };
 const kinds = ["배송", "송장", "파손", "교환", "반품", "섭취법", "결제", "환불", "클레임", "기타"];
 const channels = ["채널톡", "카페24", "스마트스토어", "쿠팡"];
@@ -82,6 +84,16 @@ async function api(path, body) {
     if (path === "login") throw Error("관리자 계정과 비밀번호를 확인해 주세요.");
     return null;
   }
+  if (!res.ok && path.startsWith("reseller/"))
+    throw Error(
+      {
+        400: "입력값을 확인해 주세요.",
+        403: "승인 코드를 확인해 주세요.",
+        409: "상태가 바뀌었거나 처리할 수 없는 건입니다. 다시 조회해 주세요.",
+        502: "취소 결과 미확인 · 판매처에서 먼저 확인하세요.",
+        503: "판매처 조회 실패로 처리하지 않았습니다.",
+      }[res.status] || "리셀러 자료를 불러오지 못했습니다.",
+    );
   if (!res.ok && path.startsWith("market/"))
     throw Error(
       {
@@ -106,6 +118,7 @@ async function api(path, body) {
   return res.json();
 }
 function login() {
+  resetReseller();
   marketMode = "questions";
   edits.clear();
   selection = "";
@@ -134,7 +147,8 @@ function render() {
     )
     .join("")}</nav>
     <div class="user"><i>관</i><div><b>${esc(d.user)}</b><small>운영 센터</small></div><button aria-label="로그아웃" data-act="logout">${icon("logout")}</button></div></aside>
-    <main class="main view-${key}">${shellHeader(key)}${{ home, stock, po, cs, settings }[key]()}</main>`;
+    <main class="main view-${key}">${shellHeader(key)}${{ home, stock, po, cs, reseller, settings }[key]()}</main>`;
+  if (key === "reseller") loadReseller().catch(error);
   if (key === "cs") hydrateReply().catch(error);
 }
 function ring(r) {
@@ -300,6 +314,7 @@ function settings() {
     `<section class="panel admin-card"><i>${icon("lock")}</i>
       <div><h2>관리자 계정 · 비밀번호 변경</h2><p>현재 계정 <b>${esc(d.user)}</b></p></div>
       ${btn("변경", "admin-account")}</section>` +
+    resellerSettings() +
     noticeTemplates() +
     directory() +
     `<div class="columns"><section class="panel"><div class="heading"><h2>기본 발주 기준</h2></div><form id="settings">
@@ -456,6 +471,7 @@ document.addEventListener("submit", async (e) => {
     button = form.querySelector("button");
   button.disabled = true;
   try {
+    if (form.id.startsWith("rs-")) return await resellerSubmit(form, body);
     if (form.id === "market-review" || form.id === "market-confirm") return await marketSubmit(form, body);
     if (form.id === "admin-account") {
       body.username = body.username.trim();

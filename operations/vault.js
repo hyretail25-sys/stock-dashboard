@@ -115,6 +115,19 @@ function openVault(dir, env) {
     resolve,
     save,
     enabled,
+    resellerRevision: (id) =>
+      enabled ? db.prepare("SELECT rev FROM sealed WHERE slot=?").get("_reseller_" + id)?.rev || 0 : 0,
+    resellerRead: (id) => decrypt(lookup.get("_reseller_" + id)),
+    resellerWrite(id, value, expected) {
+      if (!enabled) throw Error("보관함 잠김");
+      const slot = "_reseller_" + id;
+      return transaction(() => {
+        const rev = lookup.get(slot)?.rev || 0;
+        if (expected !== rev) return false;
+        seal(slot, rev + 1, value);
+        return true;
+      });
+    },
     readCache: () => decrypt(lookup.get("_channel_inbox")),
     marketRead: (id) => decrypt(lookup.get("_market_" + id)),
     marketWrite(id, value) {

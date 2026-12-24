@@ -9,6 +9,7 @@ const { read, integer, field, check, feeds, inventory, kst } = require("./domain
 const { openVault } = require("./vault");
 const { channelService } = require("./channel");
 const { marketService } = require("./market");
+const { resellerService } = require("./reseller");
 const { registry } = require("./connections");
 const { stockSource } = require("./stock-source");
 const { purchase, ticketDraft, reviewQueue, kinds, aiDraft } = require("./workflow");
@@ -23,6 +24,8 @@ const assets = new Map([
   ["/app.js", "app.js"],
   ["/desk.js", "desk.js"],
   ["/markets.js", "markets.js"],
+  ["/reseller.js", "reseller.js"],
+  ["/reseller.css", "reseller.css"],
   ["/desk.css", "desk.css"],
   ["/pdf.mjs", "../node_modules/pdfjs-dist/build/pdf.min.mjs"],
   ["/pdf.worker.mjs", "../node_modules/pdfjs-dist/build/pdf.worker.min.mjs"],
@@ -136,6 +139,7 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
   const vault = openVault(dir, env);
   const channel = channelService(vault, adapters.channelFetch);
   const markets = marketService(db, vault, env, adapters.marketFetch);
+  const reseller = resellerService(vault, env, markets, adapters);
   const inbox = () => markets.combine(channel.combine(feeds(dir)));
   const queue = reviewQueue(db);
   // Renaming the single administrator must never grant approval privileges.
@@ -327,6 +331,26 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
           markets.sync(body.slot.slice(4)).catch(() => {});
         return json(result, { ok: result === 200 });
       }
+      if (post && path.startsWith("/api/reseller/")) {
+        if (path === "/api/reseller/refresh") {
+          if (!reseller.status().configured) return json(409, {});
+          reseller.refresh(true).catch(() => {});
+          return json(200, reseller.status());
+        }
+        if (path === "/api/reseller/confirm") {
+          const result = await reseller.confirm(body, sid, validSession);
+          return json(result.status, result.body || {});
+        }
+        const result =
+          path === "/api/reseller/list"
+            ? reseller.query(body)
+            : path === "/api/reseller/detail"
+              ? reseller.detail(body)
+              : path === "/api/reseller/prepare"
+                ? reseller.prepare(body, sid)
+                : null;
+        return json(result ? 200 : 409, result || {});
+      }
       if (post && path === "/api/market/sync") {
         await markets.sync();
         return json(200, { ok: true });
@@ -491,6 +515,7 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
           connections: registry(env, vault),
           channelState,
           market,
+          reseller: reseller.status(),
           sources,
           legacy: stock.legacy,
           complete: stock.complete,
@@ -511,7 +536,9 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
     }
   });
   if (production || adapters.marketFetch) server.once("listening", () => markets.start());
+  if (production) server.once("listening", () => reseller.start());
   server.on("close", () => {
+    reseller.close();
     markets.close();
     channel.close();
     vault.close();

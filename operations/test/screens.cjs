@@ -195,7 +195,7 @@ function fixture() {
     };
     for (const width of [1440, 1920, 390]) {
       await size(width);
-      for (const view of ["home", "cs", "po", "stock", "settings"]) {
+      for (const view of ["home", "cs", "po", "stock", "reseller", "settings"]) {
         await nav(view);
         await snap(view);
         if (view === "cs") {
@@ -216,6 +216,7 @@ function fixture() {
             "발주 관리",
             "재고 현황",
             "연동·설정",
+            "리셀러 관리",
           ]);
           assert.doesNotMatch(
             await p.locator("main").innerText(),

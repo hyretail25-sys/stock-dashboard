@@ -7,6 +7,10 @@
 !operations/
 !operations/package*.json
 !operations/*.js
+!operations/reseller-import.cjs
+!operations/reseller_rules.py
+!operations/reseller_projection.py
+!operations/reseller-sync.py
 !operations/NanumGothic*
 !operations/public/
 !operations/public/**

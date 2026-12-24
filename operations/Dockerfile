@@ -15,6 +15,8 @@ USER node
 CMD ["node","operations/collect.js"]
 
 FROM base AS web
+RUN apt-get update && apt-get install -y --no-install-recommends python3 && apt-get clean
+COPY operations/reseller.js operations/reseller_rules.py operations/reseller_projection.py operations/reseller-sync.py operations/reseller-import.cjs ./operations/
 COPY data.json ingredients.json suppliers.json ./
 COPY logos/ ./logos/
 COPY operations/stock-source.js operations/server.js operations/channel.js operations/market.js operations/market-api.js operations/documents.js operations/workflow.js operations/NanumGothic* ./operations/
