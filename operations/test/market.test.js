@@ -79,16 +79,34 @@ function setup(t, request, extra = {}) {
   });
   return { service, vault, env, tmp, db };
 }
-test("23 real slots, unconfigured and excluded stores cannot generate tickets", async (t) => {
+test("22 distinct stores, unconfigured and excluded stores cannot generate tickets", async (t) => {
   const { service } = setup(t, () => assert.fail("unregistered"));
   await service.sync();
   const data = service.combine({ tickets: null });
   assert.equal(data.tickets, null);
-  assert.equal(data.market.accounts.length, 23);
+  assert.equal(data.market.accounts.length, 22);
   assert.equal(data.market.accounts.filter((a) => a.full || a.partial || a.count !== null).length, 0);
   assert.equal(service.prepare({}, "s").status, 403);
   assert.equal((await service.confirm({}, "s", () => true)).status, 403);
   assert.equal(service.receive("{}", ""), 403);
+});
+test("web login pairs never trigger marketplace authentication", async (t) => {
+  let calls = 0;
+  const { service, vault, env } = setup(t, () => {
+    calls++;
+    throw Error("unexpected");
+  });
+  const values = [random(), random()];
+  for (const slot of ["cafe24_01", "smart_01", "coupang_01"])
+    assert.equal(vault.save({ slot, values, rev: 0 }), 200);
+  await service.sync();
+  assert.equal(calls, 0);
+  const info = require("../connections").registry(env, vault);
+  assert.equal(info.marketApi.length, 22);
+  assert(!info.marketApi.some((a) => a.configured));
+  assert(!values.some((s) => JSON.stringify(info).includes(s)));
+  assert.equal(vault.save({ slot: "api_smart_01", values: [random(), random()], rev: 0 }), 200);
+  assert.ok(vault.resolve("api_smart_01")[1] !== values[1] && vault.resolve("smart_01")[1] === values[1]);
 });
 test("signed Cafe24 reads are scoped, encrypted, replay safe and never writable", (t) => {
   const secret = random(),

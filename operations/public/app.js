@@ -300,7 +300,6 @@ function settings() {
     `<section class="panel admin-card"><i>${icon("lock")}</i>
       <div><h2>관리자 계정 · 비밀번호 변경</h2><p>현재 계정 <b>${esc(d.user)}</b></p></div>
       ${btn("변경", "admin-account")}</section>` +
-    marketPanel() +
     noticeTemplates() +
     directory() +
     `<div class="columns"><section class="panel"><div class="heading"><h2>기본 발주 기준</h2></div><form id="settings">
@@ -368,6 +367,7 @@ document.addEventListener("click", async (e) => {
   if (!action) return;
   const [key, v] = action.split(":");
   try {
+    if (key === "cs-status") return show("판매처 연결 현황", marketPanel());
     if (key === "admin-account") return accountForm();
     if (key === "logout") {
       login();
@@ -533,7 +533,7 @@ modal.addEventListener("close", () => {
     activePO = null;
     modal.classList.remove("drawer");
   }
-  if (!modal.open && modal.querySelector("#credential, #admin-account, #market-confirm, #market-review"))
+  if (!modal.open && modal.querySelector("#credential, #admin-account, #market-review, #market-confirm"))
     modal.replaceChildren();
 });
 addEventListener("hashchange", () => {
@@ -618,20 +618,14 @@ function credentialList() {
   return [
     d.connections.hook,
     ...d.connections.accounts,
+    ...d.connections.marketApi,
     ...d.connections.logistics.flatMap((x) =>
       x.roles.map((r) => ({ ...r, name: siteName(x.site) + " · " + r.name })),
     ),
   ];
 }
 function credentialControl(a) {
-  if (a.hold) return chip("매장명 확인", "amber");
-  if (d.market.accounts.some((m) => m.id === a.id && m.relay))
-    return (
-      '<div class="secretbuttons">' +
-      chip("기존 OAuth", "violet") +
-      (a.writable ? btn("직접 연결", "vault:" + a.slot, "btn") : "") +
-      "</div>"
-    );
+  if (a.hold) return chip("중복 확인 필요", "amber");
   const status = a.managed
     ? a.configured
       ? "서버 관리"
@@ -650,15 +644,14 @@ function credentialControl(a) {
 function credentialForm(id) {
   const a = credentialList().find((x) => x.slot === id);
   if (!a || a.managed) return;
-  const name = id === "channel_hook" ? "채널톡 실시간 알림" : a.vendor || a.name;
-  const caption =
-    id === "channel_hook"
+  const name = id === "channel_hook" ? "채널톡 실시간 알림" : a.name;
+  const caption = id.startsWith("api_")
+    ? "CS 자동 조회용 API 인증입니다. 판매처 로그인 비밀번호는 입력하지 마세요."
+    : id === "channel_hook"
       ? "API Secret과 다른 32자 이상의 무작위 웹훅 전용 토큰을 사용하세요."
       : id === "channel"
         ? "채널톡 API 키 관리에서 발급받은 두 값을 입력하세요."
-        : id.startsWith("cafe24_")
-          ? "직접 연결하면 기존 수집보다 우선합니다. OAuth 액세스 토큰 만료 시 갱신이 필요합니다."
-          : "계정 정보는 이 연결에만 사용됩니다.";
+        : "계정 정보는 이 연결에만 사용됩니다.";
   show(
     esc(name) + " · " + (a.rev ? "인증 정보 교체" : "인증 정보 입력"),
     `
@@ -693,8 +686,8 @@ function directory() {
     <div class="grid adapters">${logistics.map((x) => `<div class="sitecard"><div class="heading"><h3>${siteName(x.site)}</h3><small>${x.site}</small></div>${x.roles.map((r) => `<div class="pair"><b>${r.name}</b>${credentialControl(r)}</div>`).join("")}</div>`).join("")}</div></section>
     <section class="panel"><div class="heading"><h2>판매처와 업무 도구</h2>${chip("판매처 계정 23개", "violet")}</div>
     <div class="filters">${groups.map((g) => btn(g + " " + accounts.filter((a) => a.group === g).length, "slots:" + g, selected === g ? "selected" : "")).join("")}</div>
-    <div class="accountlist">${items.map((a) => `<div class="account"><div><b>${esc(a.vendor || a.name)}</b>${marketRow(a)}${a.id === "reply_ai" ? "<small>기본 답변으로 초안 작성</small>" : ""}</div>${credentialControl(a)}</div>`).join("")}</div>
-    <p>${selected === "스마트스토어" ? "11번째 매장은 매장명 확인 후 연결합니다. 환불 대기는 별도 확인이 필요합니다." : selected === "기타 판매처" ? "주문과 정산에 사용합니다. CS 인박스에는 표시되지 않습니다." : selected === "쿠팡" ? "업체 코드별로 등록하세요. 선환불 여부는 환불 대기로 집계하지 않습니다." : "저장 이후 조회 결과는 위의 수집 현황에서 확인하세요."}</p></section>`;
+    <div class="accountlist">${items.map((a) => `<div class="account"><div><b>${esc(a.name)}${a.hold ? " · 추가 계정" : ""}</b>${a.id === "reply_ai" ? "<small>기본 답변으로 초안 작성</small>" : ""}</div>${credentialControl(a)}</div>`).join("")}</div>
+    <p>${selected === "스마트스토어" ? "누브릭 추가 계정은 같은 매장으로 집계합니다." : selected === "기타 판매처" ? "주문과 정산에 사용합니다. CS 인박스에는 표시되지 않습니다." : "자동 조회용 API 인증은 CS 인박스의 연결 현황에서 관리합니다."}</p></section>`;
 }
 let slotGroup = "카페24",
   inboxFilter = "전체",

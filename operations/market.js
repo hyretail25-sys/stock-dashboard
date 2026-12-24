@@ -161,7 +161,7 @@ function marketService(db, vault, env, request = fetch) {
   const complete = db.prepare("UPDATE market_actions SET state='accepted' WHERE action_id=?");
   function identity(a) {
     if (!vault.enabled || a.hold) return null;
-    const creds = vault.resolve(a.id);
+    const creds = vault.resolve("api_" + a.id);
     if (!creds) return null;
     const key = "CONNECT_" + a.id.toUpperCase();
     return {
@@ -185,7 +185,7 @@ function marketService(db, vault, env, request = fetch) {
   }
   function status(a) {
     const c = current(a),
-      v = vault.status(a.id),
+      v = vault.status("api_" + a.id),
       key = "CONNECT_" + a.id.toUpperCase();
     const diagnosis =
       linked?.checks && linked.fp === relayKey && Date.now() - linked.checks.at < 86400000
@@ -240,6 +240,7 @@ function marketService(db, vault, env, request = fetch) {
         tasks.some(([k]) => !/문의|Q&A|인증/.test(k)) &&
         !errors.some((e) => !/문의|Q&A|인증/.test(e.label)),
       full,
+      twoFactorRequired: !stale && errors.some((x) => x.error === "2FA 필요"),
       partial: !!ok && !full && !stale,
       at: c?.at || null,
       label: !c
@@ -268,7 +269,7 @@ function marketService(db, vault, env, request = fetch) {
           parts[name] = { items: await fn(), at };
         } catch (e) {
           parts[name] = { ...before?.parts[name], error: errorLabel(e) };
-          if (/인증 만료|호출 한도/.test(parts[name].error)) {
+          if (/인증 만료|호출 한도|2FA 필요/.test(parts[name].error)) {
             for (const k of Object.keys(api.tasks))
               parts[k] ??= { ...before?.parts[k], error: parts[name].error };
             break;
@@ -338,7 +339,7 @@ function marketService(db, vault, env, request = fetch) {
     return [...out.values()];
   }
   function combine(feed) {
-    const accounts = slots.map(status),
+    const accounts = slots.filter((a) => !a.hold).map(status),
       tickets = slots.flatMap(rows);
     if (tickets.length || accounts.some((x) => x.full || x.partial)) {
       const keys = new Set(tickets.map((t) => JSON.stringify([t.account, t.id])));

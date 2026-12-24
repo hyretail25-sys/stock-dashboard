@@ -90,7 +90,7 @@ function openVault(dir, env) {
       !enabled ||
       !spec ||
       status(slot).managed ||
-      (env["CONNECT_" + slot.toUpperCase()]?.trim() && /^(smart|cafe24|coupang)_/.test(slot))
+      (/^api_(smart|cafe24|coupang)_/.test(slot) && env["CONNECT_" + slot.slice(4).toUpperCase()]?.trim())
     )
       return 403;
     if (

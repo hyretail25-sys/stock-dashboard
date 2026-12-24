@@ -63,6 +63,15 @@ async function stub(url, options) {
     await p.fill("#login [name=password]", env.ADMIN_PASSWORD);
     await p.click("#login button");
     const act = (x) => p.click('[data-desk="' + x + '"]');
+    step = "api credential separation";
+    await p.click('[data-act="cs-status"]');
+    await p.waitForSelector("dialog .market-summary");
+    await p.click('[data-act="vault:api_cafe24_01"]');
+    assert.deepEqual(
+      await p.locator("#credential input[type=password]").evaluateAll((nodes) => nodes.map((n) => n.value)),
+      ["", ""],
+    );
+    await p.click("dialog [data-act=close]");
     step = "answer preview";
     await act("draftedit");
     await p.fill("#message", "검증용 답변");

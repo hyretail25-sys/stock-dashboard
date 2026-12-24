@@ -26,22 +26,11 @@ function marketPanel() {
   <div role="cell">${[...reasons].map(([label, names]) => `<div><span>${esc(label)}</span> ${esc(names.join(" · "))}</div>`).join("")}${group === "스마트스토어" && d.market.naverIP ? "<div>기존 연동 계정은 허용 IP 등록이 필요합니다. 매장명은 확인 전입니다.</div>" : ""}</div></div>`;
     })
     .join("");
-  return `<section class="panel market-summary"><div class="heading"><h2>판매처 수집 현황</h2>${action(icon("refresh") + "지금 확인", "marketSync", "btn")}</div>
+  return `<section class="market-summary">
  <div class="market-stats"><b>조회 성공 ${ready}곳</b><span>일부 조회 ${partial}곳</span><span>확인 필요 ${rows.length - ready - partial}곳</span></div>
  <div role="table" aria-label="판매처별 인증 상태"><div class="market-line market-caption" role="row"><b>판매처</b><b>조회 성공</b><b>매장별 상태</b></div>${summary}</div>
  <p>최근 7일 · 2분 간격으로 수집합니다. 이전 자료는 조회 성공에서 제외합니다. 환불 대기는 판매처가 명시한 건만 표시합니다.</p>
- <p>자동 승인·자동 환불 꺼짐 · ${d.market.enabled ? "발송 및 처리 시 별도 승인 필요" : "발송·처리 잠김 · 승인 수단 미설정"}</p></section>`;
-}
-function marketRow(a) {
-  const item = d.market.accounts.find((x) => x.id === a.id);
-  if (!item) return "";
-  return `<small>${esc(item.label)}${item.at ? " · " + new Date(item.at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : ""}${item.count != null ? " · 조회 " + item.count + "건" : ""}</small>${[
-    item.details,
-    item.attention,
-  ]
-    .filter(Boolean)
-    .map((s) => `<small>${esc(s)}</small>`)
-    .join("")}`;
+ <p>자동 승인·자동 환불 꺼짐 · ${d.market.enabled ? "발송 및 처리 시 별도 승인 필요" : "발송·처리 잠김 · 승인 수단 미설정"}</p><h3>CS API 인증</h3><p>로그인 정보와 별개로 저장합니다. 직접 등록한 API 인증이 기존 연동보다 우선합니다.</p>${d.connections.marketApi.map((a) => `<div class="pair"><b>${esc(a.group + " · " + a.name)}</b>${credentialControl(a)}</div>`).join("")}</section>`;
 }
 function marketBar() {
   const rows = d.market.accounts;
@@ -56,7 +45,7 @@ function marketBar() {
   ];
   return `<div class="market-bar"><div>${tabs.map(([id, label]) => action(label, "marketMode:" + id, marketMode === id ? "on" : "")).join("")}</div>
  <span>${last ? new Date(last).toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit" }) + " 확인 · " : ""}문의 ${rows.filter((r) => r.qa).length}곳 · 클레임 ${rows.filter((r) => r.claims).length}곳</span>
- ${action(icon("refresh") + "판매처 조회", "marketSync", "btn")}</div>`;
+ ${btn("연결 현황", "cs-status", "link")}${action(icon("refresh") + "조회", "marketSync", "btn")}</div>`;
 }
 function marketTools(t) {
   if (!t?.market) return "";

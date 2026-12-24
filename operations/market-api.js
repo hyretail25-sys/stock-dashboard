@@ -66,6 +66,12 @@ async function json(request, url, opts) {
   }
   if (!res.ok && [401, 403].includes(res.status)) {
     const detail = await res.json().catch(() => null);
+    if (
+      ["MFA_REQUIRED", "2FA_REQUIRED", "OTP_REQUIRED", "TWO_FACTOR_AUTHENTICATION_REQUIRED"].includes(
+        detail?.code,
+      )
+    )
+      throw new MarketError("2FA 필요");
     if (detail?.code === "GW.IP_NOT_ALLOWED") throw new MarketError("허용 IP 등록 필요");
     if (/invalid signature/i.test(detail?.message || "")) throw new MarketError("인증 서명 확인");
   }

@@ -25,7 +25,7 @@ const stores = {
     "HY바이오헬스케어",
     "봄따라",
     "바이오펜사",
-    "11번째 매장 미확정",
+    "누브릭",
   ],
   coupang: ["주식회사 한양리테일", "한양리테일"],
 };
@@ -82,7 +82,9 @@ for (const site of warehouses)
     });
 for (const s of slots.filter((s) => !s.hold)) {
   const base = "CONNECT_" + s.id.toUpperCase();
-  credentialSpecs.set(s.id, {
+  // Existing IDs are web logins. No market client may resolve them as API credentials.
+  credentialSpecs.set(s.id, { labels: ["로그인 아이디", "비밀번호"], keys: [] });
+  credentialSpecs.set("api_" + s.id, {
     labels: s.vendor
       ? ["Access Key", "Secret Key"]
       : s.id.startsWith("smart_")
@@ -96,11 +98,12 @@ function registry(env, vault) {
     const spec = credentialSpecs.get(id);
     if (!spec) return { configured: false };
     if (vault) return vault.status(id);
-    return { configured: spec.keys.every((k) => !!env[k]?.trim()) };
+    return { configured: !!spec.keys.length && spec.keys.every((k) => !!env[k]?.trim()) };
   }
   return {
     unlocked: !!vault?.enabled,
     hook: metadata("channel_hook"),
+    marketApi: slots.filter((s) => !s.hold).map((s) => ({ ...s, ...metadata("api_" + s.id) })),
     logistics: warehouses.map((site) => ({
       site,
       roles: Object.entries(roles).map(([role, name]) => ({

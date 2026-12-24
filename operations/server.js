@@ -323,8 +323,8 @@ function createApp(env = process.env, adapters = { model: privateModel(env) }) {
       }
       if (post && path === "/api/credentials") {
         const result = vault.save(body);
-        if (result === 200 && /^(smart|cafe24|coupang)_/.test(body.slot))
-          markets.sync(body.slot).catch(() => {});
+        if (result === 200 && /^api_(smart|cafe24|coupang)_/.test(body.slot))
+          markets.sync(body.slot.slice(4)).catch(() => {});
         return json(result, { ok: result === 200 });
       }
       if (post && path === "/api/market/sync") {
