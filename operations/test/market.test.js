@@ -295,6 +295,32 @@ test("Naver seller identity, both inquiry routes, paged claims and answer format
   assert.equal(calls.filter((x) => x[1] !== "GET").length, 4);
   await assert.rejects(client(slot("smart_02"), [random(), secret], {}, request), /계정 확인/);
 });
+test("Naver CS proxy routes selected store reads and disables write actions", async () => {
+  const a = slot("smart_02"),
+    secret = bcrypt.genSaltSync(4),
+    seen = [];
+  const api = await client(a, [random(), secret], {
+    NAVER_CS_PROXY_STORE_IDS: a.id,
+    NAVER_CS_PROXY_URL: "https://orbit-marketing-production.up.railway.app/api/desk/naver",
+    NAVER_CS_PROXY_KEY: random(),
+  }, async (url, opts) => {
+    const u = new URL(url),
+      path = u.searchParams.get("path");
+    assert.equal(u.hostname, "orbit-marketing-production.up.railway.app");
+    assert(opts.headers["x-desk-proxy-key"]);
+    seen.push(path);
+    if (path.startsWith("/external/v1/oauth2/token")) return ok({ access_token: random(), expires_in: 120 });
+    if (path.startsWith("/external/v1/seller/channels"))
+      return ok([{ channelType: "STOREFARM", name: a.name }]);
+    if (path.startsWith("/external/v1/pay-user/inquiries"))
+      return ok({ content: [{ inquiryNo: 1, inquiryContent: "배송" }], totalPages: 1 });
+    throw Error("unexpected proxy request");
+  });
+  const rows = await api.tasks["고객 문의"]();
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0].actions, []);
+  assert(seen.every((p) => p.startsWith("/external/v1/")));
+});
 test("Coupang vendor signature, next page, parentAnswerId and distinct claim actions", async () => {
   const a = slot("coupang_02"),
     writes = [];

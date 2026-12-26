@@ -100,6 +100,30 @@ async function client(a, creds, env, request = fetch) {
     ip = env[key + "_CLIENT_IP"];
   const cafe = a.id.startsWith("cafe24"),
     smart = a.id.startsWith("smart");
+  const proxyIds = (env.NAVER_CS_PROXY_STORE_IDS || "").split(",").map((x) => x.trim());
+  const readOnly = smart && proxyIds.includes(a.id);
+  if (readOnly) {
+    const proxy = env.NAVER_CS_PROXY_URL,
+      key = env.NAVER_CS_PROXY_KEY;
+    ensure(
+      proxy === "https://orbit-marketing-production.up.railway.app/api/desk/naver" &&
+        typeof key === "string" && key.length >= 32,
+      "네이버 중계 설정 확인",
+    );
+    const upstream = request;
+    request = (url, opts) => {
+      const target = new URL(url);
+      ensure(
+        target.origin === "https://api.commerce.naver.com" &&
+          target.pathname.startsWith("/external/v1/"),
+        "네이버 조회 경로 확인",
+      );
+      return upstream(proxy + "?path=" + encodeURIComponent(target.pathname + target.search), {
+        ...opts,
+        headers: { ...opts.headers, "x-desk-proxy-key": key },
+      });
+    };
+  }
   const host = cafe
     ? "https://" + id + ".cafe24api.com"
     : smart
@@ -142,6 +166,7 @@ async function client(a, creds, env, request = fetch) {
     }
   } else ensure(/^A\d{8}$/.test(a.vendor), "업체 코드 확인");
   async function call(path, params = {}, method = "GET", body) {
+    if (readOnly) ensure(method === "GET", "네이버 중계는 조회 전용");
     const q = new URLSearchParams(params).toString(),
       headers = { Accept: "application/json", "Content-Type": "application/json" };
     if (cafe) {
@@ -342,7 +367,7 @@ async function client(a, creds, env, request = fetch) {
             text: x.inquiryContent || x.title,
             at: x.inquiryRegistrationDateTime,
             order: x.orderId,
-            actions: ["reply"],
+            actions: readOnly ? [] : ["reply"],
           }),
         );
     tasks["상품 Q&A"] = async () =>
@@ -360,7 +385,7 @@ async function client(a, creds, env, request = fetch) {
       )
         .filter((x) => !x.answered)
         .map((x) =>
-          ticket(a, "qna", { ref: x.questionId, text: x.question, at: x.createDate, actions: ["reply"] }),
+          ticket(a, "qna", { ref: x.questionId, text: x.question, at: x.createDate, actions: readOnly ? [] : ["reply"] }),
         );
     tasks["주문 클레임"] = async () => {
       const result = [];
@@ -429,7 +454,7 @@ async function client(a, creds, env, request = fetch) {
           }
           const type = { 취소: "cancel", 교환: "exchange", 반품: "return" }[kind];
           const detail = current[type] || x[type] || current;
-          const actions =
+          const actions = readOnly ? [] :
             status === "CANCEL_REQUEST"
               ? ["approve"]
               : type === "cancel"

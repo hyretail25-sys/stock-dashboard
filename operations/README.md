@@ -124,6 +124,13 @@ try { node operations/server.js } finally {
 
 ## 물류사와 계정 보존
 
+기존 ORBIT 스마트스토어 앱의 허용 IP 3개가 모두 ORBIT 서버에 배정된 경우,
+`NAVER_CS_PROXY_STORE_IDS`에 해당 `smart_XX`를 쉼표로 지정하고
+`NAVER_CS_PROXY_URL=https://orbit-marketing-production.up.railway.app/api/desk/naver`와
+ORBIT와 같은 `NAVER_CS_PROXY_KEY`를 설정한다. 이 경로는 토큰 발급과 CS 조회만
+중계하며 데스크의 고객 답변·클레임 처리 동작은 해당 매장에 대해 잠근다.
+앱의 `문의` API 그룹과 실제 매장명 확인이 끝나야 조회 성공으로 표시한다.
+
 이지어드민은 dnslogis 한 곳만 조회하고 미지정 재고는 기존 출처로 표시합니다. 제외된 물류사의 계정, 파일, 발주 이력과 설정은 보존하고 화면과 집계에서 제외합니다. 저장 완료 수는 로그인 정보 두 항목이 모두 있는 암호화 계정을 집계하며 dnslogis CS는 한 번만 셉니다.
 
 - 기존 운영판의 cafe24_*, smart_*, coupang_* 보관함에는 로그인 ID와 비밀번호가 있다. 이 값을 API로 전송하지 않는다. 자동 조회는 api_ 접두사가 붙은 별도 보관함이나 명시적인 API 환경변수만 사용한다. 로그인 저장은 조회를 시작하지 않는다.
