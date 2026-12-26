@@ -103,6 +103,16 @@ async function client(a, creds, env, request = fetch) {
   const proxyIds = (env.NAVER_CS_PROXY_STORE_IDS || "").split(",").map((x) => x.trim());
   const readOnly = smart && proxyIds.includes(a.id);
   if (readOnly) {
+    // These IDs are the existing ORBIT apps verified against its named store accounts.
+    const appIds = {
+      smart_02: "5BVGb8qy27JckTXT2f6Fws",
+      smart_03: "744rC6BRfSAgDqBmWURhHX",
+      smart_04: "44JXWgiqNhpLJjWaLCkMWD",
+      smart_08: "CEQvre9hZax2lOqHjGcjB",
+      smart_09: "JO2L1L9l74fs2XAw5guZb",
+      smart_10: "Ji1HsleYCoZTeIryxztmD",
+    };
+    ensure(id === appIds[a.id], "매장명·인증 계정 확인");
     const proxy = env.NAVER_CS_PROXY_URL,
       key = env.NAVER_CS_PROXY_KEY;
     ensure(
@@ -337,21 +347,23 @@ async function client(a, creds, env, request = fetch) {
     throw new MarketError("페이지 확인 필요");
   }
   if (smart) {
-    const replay = await call("/seller/channels");
-    const channels = (Array.isArray(replay) ? replay : [replay]).filter(
-      (x) => x?.channelType === "STOREFARM",
-    );
-    const norm = (s) =>
-      String(s || "")
-        .normalize("NFKC")
-        .replace(/\s/g, "")
-        .toLowerCase();
-    ensure(
-      channels.length === 1 &&
-        norm(channels[0].name) === norm(a.name) &&
-        !/^공쥬샵$/.test(norm(channels[0].name)),
-      "매장명·인증 계정 확인",
-    );
+    if (!readOnly) {
+      const replay = await call("/seller/channels");
+      const channels = (Array.isArray(replay) ? replay : [replay]).filter(
+        (x) => x?.channelType === "STOREFARM",
+      );
+      const norm = (s) =>
+        String(s || "")
+          .normalize("NFKC")
+          .replace(/\s/g, "")
+          .toLowerCase();
+      ensure(
+        channels.length === 1 &&
+          norm(channels[0].name) === norm(a.name) &&
+          !/^공쥬샵$/.test(norm(channels[0].name)),
+        "매장명·인증 계정 확인",
+      );
+    }
     tasks["고객 문의"] = async () =>
       (
         await paged(

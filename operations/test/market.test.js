@@ -299,11 +299,13 @@ test("Naver CS proxy routes selected store reads and disables write actions", as
   const a = slot("smart_02"),
     secret = bcrypt.genSaltSync(4),
     seen = [];
-  const api = await client(a, [random(), secret], {
+  const env = {
     NAVER_CS_PROXY_STORE_IDS: a.id,
     NAVER_CS_PROXY_URL: "https://orbit-marketing-production.up.railway.app/api/desk/naver",
     NAVER_CS_PROXY_KEY: random(),
-  }, async (url, opts) => {
+  };
+  await assert.rejects(client(a, [random(), secret], env), /매장명·인증 계정 확인/);
+  const api = await client(a, ["5BVGb8qy27JckTXT2f6Fws", secret], env, async (url, opts) => {
     const u = new URL(url),
       path = u.searchParams.get("path");
     assert.equal(u.hostname, "orbit-marketing-production.up.railway.app");
@@ -320,6 +322,7 @@ test("Naver CS proxy routes selected store reads and disables write actions", as
   assert.equal(rows.length, 1);
   assert.deepEqual(rows[0].actions, []);
   assert(seen.every((p) => p.startsWith("/external/v1/")));
+  assert(!seen.some((p) => p.includes("/seller/channels")));
 });
 test("Coupang vendor signature, next page, parentAnswerId and distinct claim actions", async () => {
   const a = slot("coupang_02"),
