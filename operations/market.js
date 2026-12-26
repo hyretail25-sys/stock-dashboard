@@ -265,6 +265,16 @@ function marketService(db, vault, env, request = fetch) {
       const api = await client(a, auth.creds, env, request);
       for (const [name, fn] of Object.entries(api.tasks)) {
         if (closed || identity(a)?.fp !== auth.fp) return;
+        const prior = before?.parts[name];
+        if (
+          a.id.startsWith("smart") &&
+          name === "주문 클레임" &&
+          prior && !prior.error &&
+          Date.now() - Date.parse(prior.at) < 15 * 60000
+        ) {
+          parts[name] = prior;
+          continue;
+        }
         try {
           parts[name] = { items: await fn(), at };
         } catch (e) {

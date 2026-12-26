@@ -29,7 +29,7 @@ function marketPanel() {
   return `<section class="market-summary">
  <div class="market-stats"><b>조회 성공 ${ready}곳</b><span>일부 조회 ${partial}곳</span><span>확인 필요 ${rows.length - ready - partial}곳</span></div>
  <div role="table" aria-label="판매처별 인증 상태"><div class="market-line market-caption" role="row"><b>판매처</b><b>조회 성공</b><b>매장별 상태</b></div>${summary}</div>
- <p>최근 7일 · 2분 간격으로 수집합니다. 이전 자료는 조회 성공에서 제외합니다. 환불 대기는 판매처가 명시한 건만 표시합니다.</p>
+ <p>최근 7일 · 문의는 2분 간격, 스마트스토어 클레임은 15분 간격으로 수집합니다. 이전 자료는 조회 성공에서 제외합니다. 환불 대기는 판매처가 명시한 건만 표시합니다.</p>
  <p>자동 승인·자동 환불 꺼짐 · ${d.market.enabled ? "발송 및 처리 시 별도 승인 필요" : "발송·처리 잠김 · 승인 수단 미설정"}</p><h3>CS API 인증</h3><p>로그인 정보와 별개로 저장합니다. 직접 등록한 API 인증이 기존 연동보다 우선합니다.</p>${d.connections.marketApi.map((a) => `<div class="pair"><b>${esc(a.group + " · " + a.name)}</b>${credentialControl(a)}</div>`).join("")}</section>`;
 }
 function marketBar() {

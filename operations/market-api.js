@@ -1,5 +1,6 @@
 "use strict";
 const { createHmac, createHash } = require("node:crypto");
+const { setTimeout: delay } = require("node:timers/promises");
 const { isIPv4 } = require("node:net");
 const bcrypt = require("bcryptjs");
 const { mask, category } = require("./channel");
@@ -402,6 +403,7 @@ async function client(a, creds, env, request = fetch) {
     tasks["주문 클레임"] = async () => {
       const result = [];
       for (let n = 0; n < 7; n++) {
+        if (readOnly && n) await delay(1100);
         const last = start - n * day;
         const rows = await paged(
           "/pay-order/seller/product-orders",
