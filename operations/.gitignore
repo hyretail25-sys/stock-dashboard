@@ -1,0 +1,7 @@
+.qa/
+node_modules/
+.env*
+*.sqlite*
+*.db*
+private/
+private-preview.png
